@@ -1,13 +1,14 @@
 // The plan card of the event dialog: collapsed (title, "x of y filled", bar), opened the order of service as a
 // timeline and the tasks without a time in their own box. Editors tap a row to open its entry, "+" adds one.
-import type { JSX } from '@solidjs/web';
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { t } from '../../../app/i18n';
 import { groupBy } from '../../../app/util';
+import { ProgressBar } from '../../../ui/feedback';
 import { Icon } from '../../../ui/Icon';
 import { appEvents, type AppEvent } from '../store';
 import { openPlanEntry } from './entry';
 import { PlanAnswer, PlanNames } from './PlanPeople';
+import { onActivateKey } from '../../../ui/keys';
 import {
   clearShownPlan, filledDuties, itemTask, loadProgram, openProgramSong, planHeader, programItems, programItemTitle, programMinutes,
   programSong, programTimes, roleOf, sameName, setShownPlan, type Duty, type ProgramItem
@@ -47,16 +48,6 @@ function planRows(ev: AppEvent, items: ProgramItem[]) {
   return { order, tasks };
 }
 
-/** The roster symbol (a sheet with lines). */
-const RosterIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-    <line x1="9" y1="9" x2="15" y2="9" />
-    <line x1="9" y1="13" x2="15" y2="13" />
-    <line x1="9" y1="17" x2="13" y2="17" />
-  </svg>
-);
-
 function PlanRow(props: {
   row: RowData;
   editable: boolean;
@@ -70,12 +61,7 @@ function PlanRow(props: {
   const songKey = () => props.row.item?.songKey || song()?.key || '';
   const title = () => (props.row.item ? programItemTitle(props.row.item) : props.row.role);
   const inOrder = () => props.row.time !== undefined;
-  const onKeyDown: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = e => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      e.currentTarget.click();
-    }
-  };
+  const onKeyDown = (e: KeyboardEvent & { currentTarget: HTMLElement }) => onActivateKey(e, () => e.currentTarget.click());
   return (
     <div
       class={[
@@ -100,23 +86,23 @@ function PlanRow(props: {
       <Show when={inOrder()}>
         <span
           class={[
-            'flex flex-col pt-px text-[0.86rem] leading-[1.35] font-extrabold tabular-nums',
+            'flex flex-col pt-px text-85 leading-[1.35] font-extrabold tabular-nums',
             /:/.test(props.row.time!) ? 'text-[#0284c7] dark:text-[#38bdf8]' : 'text-text-secondary',
             { 'pl-4': props.timeline }
           ]}
         >
           {props.row.time}
           <Show when={props.row.minutes}>
-            <small class="text-[0.7rem] font-semibold text-text-secondary">{programMinutes(props.row.minutes!)}</small>
+            <small class="text-70 font-semibold text-text-secondary">{programMinutes(props.row.minutes!)}</small>
           </Show>
         </span>
       </Show>
       <span class="flex min-w-0 flex-col gap-0.5">
-        <span class="min-w-0 text-[0.95rem] font-bold break-words text-text">
+        <span class="min-w-0 text-95 font-bold break-words text-text">
           <Show when={song()} fallback={title()}>
             <button
               type="button"
-              class="inline-flex max-w-full cursor-pointer items-center gap-1.5 border-none bg-transparent p-0 text-left text-[0.95rem] font-bold text-text"
+              class="inline-flex max-w-full cursor-pointer items-center gap-1.5 border-none bg-transparent p-0 text-left text-95 font-bold text-text"
               onClick={e => {
                 e.stopPropagation();
                 openProgramSong(props.row.item!);
@@ -129,12 +115,12 @@ function PlanRow(props: {
             </button>
           </Show>
         </span>
-        <span class="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[0.84rem] text-text">
+        <span class="flex flex-wrap gap-x-2.5 gap-y-0.5 text-85 text-text">
           <Show
             when={props.row.role}
             fallback={
-              <Show when={props.row.who} fallback={<span class="text-[0.8rem] text-text-secondary opacity-80">{t('plan_open_short', 'open')}</span>}>
-                <span class="inline-flex items-center gap-[5px] whitespace-nowrap text-[0.82rem] font-semibold text-text-secondary">{props.row.who}</span>
+              <Show when={props.row.who} fallback={<span class="text-80 text-text-secondary opacity-80">{t('plan_open_short', 'open')}</span>}>
+                <span class="inline-flex items-center gap-[5px] whitespace-nowrap text-82 font-semibold text-text-secondary">{props.row.who}</span>
               </Show>
             }
           >
@@ -142,7 +128,7 @@ function PlanRow(props: {
           </Show>
         </span>
         <Show when={props.row.note}>
-          <span class="text-[0.8rem] whitespace-pre-wrap text-text-secondary italic [overflow-wrap:anywhere]">{props.row.note}</span>
+          <span class="text-80 whitespace-pre-wrap text-text-secondary italic [overflow-wrap:anywhere]">{props.row.note}</span>
         </Show>
         <PlanAnswer duties={props.row.duties} onAnswered={props.onAnswered} />
       </span>
@@ -152,7 +138,7 @@ function PlanRow(props: {
 
 /** The key of a song (a small pill). */
 export function ProgramKey(props: { value: string }) {
-  return <span class="shrink-0 rounded-full bg-brand/12 px-2 py-px text-[0.72rem] font-extrabold text-brand-deep">{props.value}</span>;
+  return <span class="shrink-0 rounded-full bg-brand/12 px-2 py-px text-72 font-extrabold text-brand-deep">{props.value}</span>;
 }
 
 /** The plan of an event (duty roster and order of service) for those who may see it. */
@@ -188,32 +174,28 @@ export function EventPlan(props: { event: AppEvent }) {
         >
           <summary class="flex min-w-0 cursor-pointer list-none items-center gap-3 select-none [&::-webkit-details-marker]:hidden">
             <div class="flex size-[38px] shrink-0 items-center justify-center rounded-xl bg-[rgba(99,102,241,0.14)] text-[#6366f1] dark:text-[#818cf8]">
-              <RosterIcon />
+              <Icon name="roster" size={18} />
             </div>
             <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="text-[1rem] font-extrabold text-text">{header().title}</span>
-              <span class="text-[0.82rem] text-text-secondary">{header().meta}</span>
+              <span class="text-100 font-extrabold text-text">{header().title}</span>
+              <span class="text-82 text-text-secondary">{header().meta}</span>
             </div>
             <span class={['inline-flex text-text-secondary transition-transform duration-200 ease-in-out', { 'rotate-180': open() }]}>
               <Icon name="chevronDown" size={14} strokeWidth={2.5} />
             </span>
           </summary>
           <Show when={duties().length}>
-            <div class="mt-3 h-1.5 overflow-hidden rounded-full border border-border-light bg-surface-alt">
-              <div
-                class={[
-                  'h-full rounded-full transition-[width] duration-300 ease-in-out',
-                  filled() === duties().length ? 'bg-gradient-primary' : 'bg-[linear-gradient(90deg,#818cf8_0%,#6366f1_100%)]'
-                ]}
-                style={{ width: `${Math.round((filled() / duties().length) * 100)}%` }}
-              />
-            </div>
+            <ProgressBar
+              class="mt-3 border border-border-light"
+              fill={filled() === duties().length ? 'bg-gradient-primary' : 'bg-[linear-gradient(90deg,#818cf8_0%,#6366f1_100%)]'}
+              percent={(filled() / duties().length) * 100}
+            />
           </Show>
           <div class="mt-1.5 flex flex-col">
             <Show
               when={rows().order.length || rows().tasks.length}
               fallback={
-                <div class="pt-2.5 pb-1 text-[0.86rem] text-text-secondary">
+                <div class="pt-2.5 pb-1 text-85 text-text-secondary">
                   {editable() ? t('plan_empty_manager', 'Add what happens and who helps – with “+” below.') : t('duty_empty_member', 'No duties for this event.')}
                 </div>
               }
@@ -222,7 +204,7 @@ export function EventPlan(props: { event: AppEvent }) {
                 <Show when={rows().order.length}>
                   <div class="flex flex-col">
                     <Show when={both()}>
-                      <div class="mb-1 flex items-center gap-2 text-[0.74rem] font-extrabold tracking-[0.06em] text-[#0284c7] uppercase dark:text-[#38bdf8]">
+                      <div class="mb-1 flex items-center gap-2 text-75 font-extrabold tracking-[0.06em] text-[#0284c7] uppercase dark:text-[#38bdf8]">
                         <Icon name="clock" size={15} strokeWidth={2.2} class="shrink-0" />
                         <span>{t('plan_group_program', 'Order of service')}</span>
                       </div>
@@ -267,7 +249,7 @@ export function EventPlan(props: { event: AppEvent }) {
               <button
                 type="button"
                 id="detail-btn-add-duty"
-                class="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-border bg-transparent p-2.5 text-[0.88rem] font-bold text-text-secondary hover:border-primary hover:text-primary"
+                class="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-border bg-transparent p-2.5 text-88 font-bold text-text-secondary hover:border-primary hover:text-primary"
                 onClick={() => openPlanEntry(ev(), { mode: 'new' })}
               >
                 <Icon name="plus" size={15} strokeWidth={2.5} />

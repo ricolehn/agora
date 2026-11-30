@@ -1,8 +1,9 @@
 // A member's own request (user-request-modal): the choice of the kind, then the form of a payment (or a standing
 // order), a status change or an expense with receipts. The treasury decides on it in the finances tab.
 import { For, Show, createSignal } from 'solid-js';
-import { db, findLinkedPerson, loadData, people, ref, requests, set, setRequests, uploadAll } from '../../../../app/data';
-import { api } from '../../../../app/api';
+import { db, findLinkedPerson, loadData, people, ref, set, setRequests } from '../../../../app/data';
+import { uploadAll } from '../../../../app/receipts';
+import { apiJson, errorMessage } from '../../../../app/api';
 import { t } from '../../../../app/i18n';
 import { closeModal } from '../../../../app/modals';
 import { currentUser } from '../../../../app/session';
@@ -11,12 +12,13 @@ import { fullName, getTodayStr } from '../../../../app/util';
 import { Button } from '../../../../ui/Button';
 import { Icon } from '../../../../ui/Icon';
 import { MODAL_TINTS, Modal, ModalSection } from '../../../../ui/Modal';
-import { Field, Input, Select } from '../../../../ui/form';
-import { parseAmount } from '../../../../lib/finance.js';
+import { Field, Input, Select, SwitchRow } from '../../../../ui/form';
+import { parseAmount } from '../../../../lib/finance';
 import { requestForm, startRequestForm, type RequestKind } from '../state';
 import { FeeResetNote, feeResetPaymentHint } from '../../common';
-import { AmountInput, PendingFileList, ReceiptDropzone, SwitchRow, createPendingFiles, newId } from '../shared';
+import { AmountInput, PendingFileList, ReceiptDropzone, createPendingFiles, newId } from '../shared';
 import { StatusDayNote, StatusOptions } from './StatusDialog';
+import { isMemberStatus, type RequestData, type RequestType } from '../../../../app/types';
 
 const HEADS: Record<RequestKind, { tint: string; emoji: string; title: () => string; subtitle: () => string }> = {
   payment: {
@@ -60,7 +62,7 @@ const CHOICES: Array<{ kind: RequestKind; bg: string; color: string; emoji: stri
   }
 ];
 
-type CollectedRequest = { type: string; data: Record<string, any> };
+type CollectedRequest = { type: RequestType; data: RequestData };
 
 const fillFields = () => void showToast(t('alert_fill_fields', 'Please fill out all fields.'), 'error');
 const invalidAmount = () => void showToast(t('alert_invalid_amount', 'Invalid amount. Please enter it like 1500 or 1,500.00.'), 'error');
@@ -78,9 +80,9 @@ async function sendRequest(request: CollectedRequest, receipts: File[], setBusy:
   if (request.type === 'expense' && receipts.length > 0) {
     setBusy(t('btn_uploading', 'Uploading...'));
     try {
-      request.data.receipt = await uploadAll(receipts, personName || '', request.data.date);
-    } catch (err: any) {
-      showToast(t('alert_upload_error', 'Upload failed: ') + err.message, 'error');
+      request.data.receipt = await uploadAll(receipts, personName || '', request.data.date ?? '');
+    } catch (err) {
+      showToast(t('alert_upload_error', 'Upload failed: ') + errorMessage(err), 'error');
       return setBusy(null);
     }
   }
@@ -91,12 +93,12 @@ async function sendRequest(request: CollectedRequest, receipts: File[], setBusy:
     closeModal('user-request-modal');
     showToast(t('toast_request_sent', 'Request successfully sent'));
     // Shown at once, then synced with the server
-    if (!requests().some(r => r.id === newReq.id)) setRequests([newReq, ...requests()]);
+    setRequests(list => (list.some(r => r.id === newReq.id) ? list : [newReq, ...list]));
     await loadData(true);
-    api('/notify-admins', 'POST', { reqType: request.type, personName }).catch(e => console.warn('Telling the treasury failed:', e));
-  } catch (err: any) {
+    apiJson('/notify-admins', 'POST', { reqType: request.type, personName }).catch(e => console.warn('Telling the treasury failed:', e));
+  } catch (err) {
     console.error('Sending the request failed:', err);
-    showToast(t('alert_send_request_failed', 'Request could not be sent. Please try again.') + (err.message ? ` ${err.message}` : ''), 'error');
+    showToast(t('alert_send_request_failed', 'Request could not be sent. Please try again.') + (errorMessage(err) ? ` ${errorMessage(err)}` : ''), 'error');
   } finally {
     setBusy(null);
   }
@@ -149,7 +151,7 @@ function PaymentRequestForm() {
           </Field>
         </ModalSection>
         <ModalSection icon="⚙️" title={t('modal_section_payment_type', 'Payment type & date')}>
-          <SwitchRow id="req-is-standing-order" checked={standingOrder()} onChange={on => setStandingOrder(on)} label={t('modal_standing_order', 'Standing Order')} />
+          <SwitchRow small id="req-is-standing-order" checked={standingOrder()} onChange={on => setStandingOrder(on)} label={t('modal_standing_order', 'Standing Order')} />
           <Field label={<span id="req-date-label">{dateLabel()}</span>} for="req-date">
             <RequestDate value={date()} onInput={setDate} />
             <FeeResetNote id="req-reset-hint" text={resetHint()} />
@@ -172,9 +174,9 @@ function StatusRequestForm() {
   const [date, setDate] = createSignal(getTodayStr());
   const current = () => {
     const mine = people().length > 0 ? findLinkedPerson(currentUser()?.uid) : null;
-    return mine?._currentStatus || mine?.status;
+    return mine?._currentStatus || mine?.status || '';
   };
-  const status = () => picked() ?? (['vollverdiener', 'geringverdiener', 'keinverdiener', 'pausiert'].includes(current()) ? current() : 'vollverdiener');
+  const status = () => picked() ?? (isMemberStatus(current()) ? current() : 'vollverdiener');
   const collect = (): CollectedRequest | null => (status() ? { type: 'status', data: { newStatus: status(), date: date() } } : (fillFields(), null));
   return (
     <>
@@ -261,14 +263,14 @@ function RequestChoice() {
             onClick={() => startRequestForm(choice.kind)}
           >
             <div
-              class="mr-[11px] flex size-[34px] shrink-0 items-center justify-center rounded-[9px] text-[1.05rem]"
+              class="mr-[11px] flex size-[34px] shrink-0 items-center justify-center rounded-[9px] text-105"
               style={{ background: choice.bg, color: choice.color }}
             >
               {choice.emoji}
             </div>
             <div class="min-w-0 flex-1">
-              <div class="text-[0.88rem] font-bold text-text">{t(...choice.title)}</div>
-              <div class="mt-px text-[0.76rem] text-text-secondary">{t(...choice.desc)}</div>
+              <div class="text-88 font-bold text-text">{t(...choice.title)}</div>
+              <div class="mt-px text-75 text-text-secondary">{t(...choice.desc)}</div>
             </div>
           </button>
         )}
@@ -292,7 +294,7 @@ function RequestHeadBadge() {
         <Button
           variant="secondary"
           size="small"
-          class="mr-1 !gap-1 !px-[9px] !py-[5px] max-md:!h-9 max-md:min-w-9 max-md:!px-2.5 max-md:!py-1.5"
+          class="mr-1 gap-1 px-[9px] py-[5px] max-md:h-9 max-md:min-w-9 max-md:px-2.5 max-md:py-1.5"
           title={t('btn_back', 'Back')}
           onClick={() => startRequestForm(null)}
         >
@@ -300,7 +302,7 @@ function RequestHeadBadge() {
           <span class="max-md:hidden">{t('btn_back', 'Back')}</span>
         </Button>
       </Show>
-      <span class={['flex size-9 shrink-0 items-center justify-center rounded-[9px] text-[1.1rem] leading-[normal]', head().tint]}>{head().emoji}</span>
+      <span class={['flex size-9 shrink-0 items-center justify-center rounded-[9px] text-110 leading-[normal]', head().tint]}>{head().emoji}</span>
     </>
   );
 }
@@ -316,7 +318,7 @@ export function RequestDialog() {
       title={head().title()}
       subtitle={head().subtitle()}
       icon={<RequestHeadBadge />}
-      iconClass="!size-auto !rounded-none !bg-transparent gap-2.5"
+      iconClass="size-auto rounded-none bg-transparent gap-2.5"
     >
       {/* A new form for every opening and every change of the kind: it starts empty */}
       <Show when={requestForm()} keyed>

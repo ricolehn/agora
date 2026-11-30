@@ -1,4 +1,4 @@
-// One assistant reply while it streams in (lib/aiReply.js keeps its steps). A small line on top says what the AI is
+// One assistant reply while it streams in (lib/aiReply.ts keeps its steps). A small line on top says what the AI is
 // doing right now - "Thinking", the title of its newest thought, or the lookup it runs, in its own words - with the
 // seconds; then the answer comes. Afterwards the line says "Thought" and opens on a tap: the thoughts, the notes it
 // wrote on the way and the lookups with what they found, in order.
@@ -10,20 +10,18 @@
 //
 // The logic reads its own state at once (`state`, `shownWords`, `shownSteps`); the view (AiReply.tsx) draws the store
 // `view` and the lists `words` and `steps` (fresh arrays of unchanged items: the lists keep what did not change), and
-// hands in its elements, which the motion measures and animates. All of it runs from frames, timers, handlers and the stream -
-// flushNow() puts a change on the page before it is measured.
-import { createSignal, createStore } from 'solid-js';
+// hands in its elements, which the motion measures and animates. All of it runs from frames, timers, handlers and the stream;
+// what measures a change waits until it is on the page (onFlush).
+import { createSignal, createStore, onFlush } from 'solid-js';
 import { euro, t } from '../../app/i18n';
+import { newestWins } from '../../app/util';
 import {
-  createReplyWork, createTitlePacer, liveLabel, lookupFound, lookupTitle, lookupWhat, readingTime, splitAiThinking
-} from '../../lib/aiReply.js';
+  createReplyWork, createTitlePacer, liveLabel, lookupFound, lookupTitle, lookupWhat, readingTime, splitAiThinking, type StreamPart, type WorkStep
+} from '../../lib/aiReply';
 import type { IconName } from '../../ui/Icon';
 import type { AiSignState } from './AiSign';
 import { aiChatAtEnd, aiChatScroller, aiChatToEnd, chatElements } from './scroll';
-import { flushNow } from '../../app/flush';
 
-type Lookup = { id?: number; tool?: string; from?: string; to?: string; about?: string; step?: string };
-type WorkStep = { kind: 'thought' | 'note'; text: string } | { kind: 'lookup'; lookup: Lookup; done: object | null };
 
 /** The words on the line: the current ones last, the ones before still leaving upwards. */
 export interface LineWords {
@@ -84,7 +82,7 @@ const LOOKUP_ICONS: Record<string, IconName> = {
 };
 
 // How the line moves: the app's easing (--ease), how long "Thinking" stays at least before the first real title takes
-// its place (later titles stay as long as they take to read, readingTime in lib/aiReply.js), and how long text has to
+// its place (later titles stay as long as they take to read, readingTime in lib/aiReply.ts), and how long text has to
 // be coming in before the line says "Thought" - text the AI writes right before a lookup is only a note on the way,
 // and the line should not say "Thought" for half a second in between
 const AI_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
@@ -93,14 +91,6 @@ const AI_ANSWER_GRACE_MS = 700;
 // A thought that is still growing is laid out anew this often at most (ms): fluent to read, and a long one does not
 // keep a phone busy with every word
 const AI_STEP_TEXT_MS = 90;
-
-// The title pacer of lib/aiReply.js (plain JS): what it is given and what it tells
-interface TitlePacer {
-  readonly title: string | null;
-  readonly tag: boolean | undefined;
-  want(title: string, options?: { tag?: boolean; hold?: number; delay?: number }): void;
-  stop(): void;
-}
 
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 const moves = (el: Element | undefined): el is HTMLElement => !!el && typeof el.animate === 'function' && !calm() && el.getClientRects().length > 0;
@@ -131,7 +121,7 @@ export function createAiReply() {
   let shownSteps: StepView[] = [];
 
   const work = createReplyWork();
-  const workSteps = () => work.steps as WorkStep[];
+  const workSteps = () => work.steps;
   const started = Date.now();
   const thinkingTitle = t('ai_thinking', 'Thinking');
   let complete = false;
@@ -172,7 +162,9 @@ export function createAiReply() {
   };
   const refold = () => foldLine(!state.live && state.empty);
 
-  const showTitle = (text: string, live: boolean) => {
+  // (Every title is wanted with its tag: the AI still works, or it is done)
+  const showTitle = (text: string, tag: boolean | undefined) => {
+    const live = tag === true;
     lineTitle = text;
     put({ live });
     signState(live);
@@ -189,15 +181,18 @@ export function createAiReply() {
     // The old words leave upwards, the new ones come from below, and the line's width glides from one to the other
     const from = label.getBoundingClientRect().width;
     putWords([{ ...current, leaving: true }, next]);
-    flushNow();
-    const [leaving, entering] = Array.from(label.children);
-    const to = label.getBoundingClientRect().width;
     const drop = () => putWords(shownWords.filter(shown => shown.key !== current.key));
-    leaving.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-60%)' }], { duration: 170, easing: 'ease-in', fill: 'forwards' }).finished.then(drop, drop);
-    entering.animate([{ opacity: 0, transform: 'translateY(60%)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 260, delay: 70, easing: AI_EASE, fill: 'backwards' });
-    if (Math.abs(to - from) > 0.5) label.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: 300, easing: AI_EASE });
+    // Measured and moved once both are on the page (a newer title meanwhile: no move, the old words just go)
+    onFlush(() => {
+      const [leaving, entering] = Array.from(label.children);
+      if (shownWords.at(-1)?.key !== next.key || !leaving || !entering) return drop();
+      const to = label.getBoundingClientRect().width;
+      leaving.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-60%)' }], { duration: 170, easing: 'ease-in', fill: 'forwards' }).finished.then(drop, drop);
+      entering.animate([{ opacity: 0, transform: 'translateY(60%)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 260, delay: 70, easing: AI_EASE, fill: 'backwards' });
+      if (Math.abs(to - from) > 0.5) label.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: 300, easing: AI_EASE });
+    });
   };
-  const pacer = createTitlePacer(showTitle) as TitlePacer;
+  const pacer = createTitlePacer<boolean>(showTitle);
   pacer.want(thinkingTitle, { tag: true });
   signState(true);
 
@@ -213,10 +208,11 @@ export function createAiReply() {
     const first = !state.seconds;
     put({ seconds: t('ai_thinking_seconds', '{n} s', { n: seconds() }) });
     if (!first) return;
-    // The seconds do not pop into the line after the first one: they glide in
-    flushNow();
-    const time = els.time;
-    if (moves(time)) time.animate([{ width: '0px', marginLeft: '-6px', opacity: 0 }, { width: `${time.getBoundingClientRect().width}px`, marginLeft: '0px', opacity: 1 }], { duration: 260, easing: AI_EASE });
+    // The seconds do not pop into the line after the first one: they glide in, once they are on the page
+    onFlush(() => {
+      const time = els.time;
+      if (moves(time)) time.animate([{ width: '0px', marginLeft: '-6px', opacity: 0 }, { width: `${time.getBoundingClientRect().width}px`, marginLeft: '0px', opacity: 1 }], { duration: 260, easing: AI_EASE });
+    });
   };
   const tick = setInterval(() => {
     if (!answeringSince) showSeconds();
@@ -268,9 +264,11 @@ export function createAiReply() {
       return shownSteps[index];
     });
     setSteps(shownSteps);
-    flushNow();
-    if (follow && state.live) list.scrollTop = list.scrollHeight;
-    fitSteps();
+    // Once the steps are on the page: still at the newest one, and the window fitted to them
+    onFlush(() => {
+      if (follow && state.live) list.scrollTop = list.scrollHeight;
+      fitSteps();
+    });
     if (textWaits) schedule();
   };
 
@@ -285,24 +283,26 @@ export function createAiReply() {
     sliding?.cancel();
     change();
     // What the change put in the view (its last fitSteps: "Show more" shown) is on the page before the panel is
-    // measured - else the slide ends short of it and the panel jumps to its height at the end
-    flushNow();
-    const height = to === null ? panel.getBoundingClientRect().height : to;
-    const finish = () => {
-      sliding = null;
-      if (pinned) aiChatToEnd();
-      after?.(pinned);
-    };
-    if (!moves(els.summary)) return finish();
-    const animation = panel.animate([{ height: `${from}px`, opacity: from ? 1 : 0 }, { height: `${height}px`, opacity: height ? 1 : 0 }], { duration: height > from ? 280 : 220, easing: AI_EASE });
-    sliding = animation;
-    animation.onfinish = finish;
-    const keepAtEnd = () => {
-      if (sliding !== animation || !pinned) return;
-      aiChatToEnd();
+    // measured - else the slide ends short of it and the panel jumps to its height at the end. The change's own steps
+    // after drawing came first (onFlush runs them in turn)
+    onFlush(() => {
+      const height = to === null ? panel.getBoundingClientRect().height : to;
+      const finish = () => {
+        sliding = null;
+        if (pinned) aiChatToEnd();
+        after?.(pinned);
+      };
+      if (!moves(els.summary)) return finish();
+      const animation = panel.animate([{ height: `${from}px`, opacity: from ? 1 : 0 }, { height: `${height}px`, opacity: height ? 1 : 0 }], { duration: height > from ? 280 : 220, easing: AI_EASE });
+      sliding = animation;
+      animation.onfinish = finish;
+      const keepAtEnd = () => {
+        if (sliding !== animation || !pinned) return;
+        aiChatToEnd();
+        requestAnimationFrame(keepAtEnd);
+      };
       requestAnimationFrame(keepAtEnd);
-    };
-    requestAnimationFrame(keepAtEnd);
+    });
   };
   // Steps that opened below the edge of the screen (the input lies over it) come up far enough to be seen
   const reveal = (pinned: boolean) => {
@@ -322,29 +322,30 @@ export function createAiReply() {
         put({ open: true });
         drawSteps(true);
         // While the AI works the newest step is the one to see, afterwards the steps start at their beginning
-        const list = els.steps!;
-        list.scrollTop = state.live ? list.scrollHeight : 0;
-        fitSteps();
+        onFlush(() => {
+          const list = els.steps;
+          if (list) list.scrollTop = state.live ? list.scrollHeight : 0;
+          fitSteps();
+        });
       }, reveal);
     } else {
-      slide(0, () => {}, () => {
-        put({ open: false, closing: false, expanded: false });
-        flushNow();
-      });
+      slide(0, () => {}, () => put({ open: false, closing: false, expanded: false }));
     }
   };
 
   // Text that turned out to be a note on the way (a lookup followed) leaves the answer: it folds away
-  let ghostRound = 0;
+  const ghostRound = newestWins();
   const foldAway = (text: string) => {
     if (!moves(els.answer)) return put({ answer: '' });
-    const round = ++ghostRound;
+    const isNewest = ghostRound();
     put({ leavingAnswer: text, answer: '' });
-    flushNow();
-    const ghost = els.ghost;
-    const gone = () => round === ghostRound && put({ leavingAnswer: '' });
-    if (!moves(ghost)) return gone();
-    ghost.animate([{ height: `${ghost.getBoundingClientRect().height}px`, opacity: 1 }, { height: '0px', opacity: 0 }], { duration: 220, easing: AI_EASE }).finished.then(gone, gone);
+    const gone = () => isNewest() && put({ leavingAnswer: '' });
+    // It folds away once it stands where the answer was
+    onFlush(() => {
+      const ghost = els.ghost;
+      if (!moves(ghost)) return gone();
+      ghost.animate([{ height: `${ghost.getBoundingClientRect().height}px`, opacity: 1 }, { height: '0px', opacity: 0 }], { duration: 220, easing: AI_EASE }).finished.then(gone, gone);
+    });
     return undefined;
   };
 
@@ -375,7 +376,6 @@ export function createAiReply() {
       else put({ answer });
       shownAnswer = answer;
     }
-    flushNow();
   }
 
   return {
@@ -385,8 +385,8 @@ export function createAiReply() {
     words,
     /** The steps as drawn (only while they are open, and in full once the reply is complete). */
     steps,
-    /** One event of the stream ({ reasoning } | { content } | { lookup } | { lookupDone }): drawn with the next frame. */
-    add(part: object) {
+    /** One event of the stream: drawn with the next frame. */
+    add(part: StreamPart) {
       work.add(part);
       schedule();
     },
@@ -445,15 +445,16 @@ export function createAiReply() {
       if (!list || !details) return;
       const change = () => {
         put({ expanded: expand });
-        flushNow();
-        if (!expand) list.scrollTop = 0;
-        fitSteps();
+        onFlush(() => {
+          if (!expand) list.scrollTop = 0;
+          fitSteps();
+        });
       };
       // "Show less" far down in long steps, their beginning scrolled away: back to the line, without a slide
       if (!expand && details.getBoundingClientRect().top < (aiChatScroller()?.getBoundingClientRect().top ?? 0) + 72) {
         sliding?.cancel();
         change();
-        details.scrollIntoView({ block: 'start', behavior: 'instant' });
+        onFlush(() => details.scrollIntoView({ block: 'start', behavior: 'instant' }));
       } else {
         slide(null, change);
       }

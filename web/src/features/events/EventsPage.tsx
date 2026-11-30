@@ -1,14 +1,14 @@
 // The events tab: appointments ("Termine": a list by day, a month calendar beside it on desktop) or events (cover
 // cards, highlights first, past ones on request); search, my open duty requests, loading / error / empty states.
 import type { JSX } from '@solidjs/web';
-import { For, Show, createMemo, createSignal } from 'solid-js';
-import { flushNow } from '../../app/flush';
+import { For, Show, createMemo, createSignal, onFlush } from 'solid-js';
 import { monthYearFormatter, t } from '../../app/i18n';
 import { canManageEvents, currentUser, isCurrentUser } from '../../app/session';
 import { scrollContainer } from '../../app/shell';
 import { getTodayStr, groupBy, toDateStr } from '../../app/util';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
+import { SearchInput } from '../../ui/feedback';
 import { Icon } from '../../ui/Icon';
 import { PillTabs } from '../../ui/PillTabs';
 import { DutyRequestsBanner } from './DutyRequests';
@@ -82,9 +82,9 @@ function byMonth(items: ListItem[]) {
 function MonthGroup(props: { title: string; count: number; children: JSX.Element }) {
   return (
     <div class="flex flex-col gap-2.5">
-      <div class="flex items-center gap-2 px-0.5 pb-1 pt-2.5 text-[0.74rem] font-bold uppercase tracking-[0.1em] text-text after:h-px after:flex-1 after:bg-hairline after:content-['']">
+      <div class="flex items-center gap-2 px-0.5 pb-1 pt-2.5 text-75 font-bold uppercase tracking-[0.1em] text-text after:h-px after:flex-1 after:bg-hairline after:content-['']">
         <span>{props.title}</span>
-        <span class="text-[0.76rem] font-semibold tracking-normal text-text-secondary opacity-80">({props.count})</span>
+        <span class="text-75 font-semibold tracking-normal text-text-secondary opacity-80">({props.count})</span>
       </div>
       {props.children}
     </div>
@@ -109,10 +109,10 @@ function PastEvents(props: { events: AppEvent[] }) {
     <div class="mt-9 flex w-full flex-col items-center border-t border-dashed border-border pt-6">
       <button
         type="button"
-        class="inline-flex items-center gap-2 rounded-[20px] border border-border bg-surface-alt px-[18px] py-2 text-[0.84rem] font-semibold text-text-secondary transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color] duration-200 hover:border-primary hover:bg-surface hover:text-text"
+        class="inline-flex items-center gap-2 rounded-[20px] border border-border bg-surface-alt px-[18px] py-2 text-85 font-semibold text-text-secondary transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color] duration-200 hover:border-primary hover:bg-surface hover:text-text"
         onClick={() => setShowPast(!showPast())}
       >
-        <span class="text-[0.72rem]">{showPast() ? '▲' : '▼'}</span>
+        <span class="text-72">{showPast() ? '▲' : '▼'}</span>
         <span>
           {showPast()
             ? t('events_past_hide', 'Hide past events ({count})', { count: props.events.length })
@@ -122,8 +122,8 @@ function PastEvents(props: { events: AppEvent[] }) {
       <Show when={showPast()}>
         <div class="mt-[22px] w-full">
           <div class="mb-3 flex items-center justify-between px-1">
-            <span class="text-[0.84rem] font-bold uppercase tracking-[0.5px] text-text-secondary">{t('events_past_title', 'Past events ({count})', { count: props.events.length })}</span>
-            <span class="text-[0.76rem] text-text-secondary">{t('events_past_hint', 'Hidden until deleted manually')}</span>
+            <span class="text-85 font-bold uppercase tracking-[0.5px] text-text-secondary">{t('events_past_title', 'Past events ({count})', { count: props.events.length })}</span>
+            <span class="text-75 text-text-secondary">{t('events_past_hint', 'Hidden until deleted manually')}</span>
           </div>
           <CoverGrid items={props.events.map(ev => ({ ev, day: ev.date }))} past />
         </div>
@@ -135,13 +135,13 @@ function PastEvents(props: { events: AppEvent[] }) {
 function EmptyList(props: { eventsTab: boolean }) {
   const newType = () => (props.eventsTab || !canManageEvents() ? 'event' : 'termin');
   return (
-    <Card class="mb-0 !rounded-2xl" bodyClass="px-5 py-12 text-center text-text-secondary">
-      <div class="mb-2 text-[2.2rem]">📅</div>
-      <div class="mb-1 text-[1.05rem] font-bold text-text">
+    <Card class="mb-0 rounded-2xl" bodyClass="px-5 py-12 text-center text-text-secondary">
+      <div class="mb-2 text-220">📅</div>
+      <div class="mb-1 text-105 font-bold text-text">
         {props.eventsTab ? t('events_empty_events', 'No upcoming events found') : t('events_empty_termine', 'No matching appointments found')}
       </div>
       <Show when={query()}>
-        <div class="mb-3.5 text-[0.88rem]">{t('events_empty_search', 'Try a different search.')}</div>
+        <div class="mb-3.5 text-88">{t('events_empty_search', 'Try a different search.')}</div>
       </Show>
       <Show when={currentUser()}>
         <div class={{ 'mt-3.5': !query() }}>
@@ -180,14 +180,14 @@ function TermineList(props: { items: ListItem[] }) {
     const header = document.querySelector<HTMLElement>('.header');
     const offset = distance < 0 ? (header?.offsetHeight || 0) + 20 : 20;
     scroller.scrollTo({ top: scroller.scrollTop + distance - offset, behavior: 'smooth' });
+    // The highlight goes, and comes back on the next frame once it is gone from the page (its animation starts anew)
     setJumpDay(null);
-    flushNow();
-    requestAnimationFrame(() => setJumpDay(first.dataset.day || null));
+    onFlush(() => requestAnimationFrame(() => setJumpDay(first.dataset.day || null)));
   };
   return (
-    <div class="min-[1024px]:grid min-[1024px]:grid-cols-[minmax(280px,1fr)_minmax(0,2fr)] min-[1024px]:items-start min-[1024px]:gap-7">
+    <div class="lg:grid lg:grid-cols-[minmax(280px,1fr)_minmax(0,2fr)] lg:items-start lg:gap-7">
       <TermineCalendar days={calendarDays()} selected={selectedDay()} onPick={jumpTo} />
-      <div ref={list} class="min-[1024px]:flex min-[1024px]:min-w-0 min-[1024px]:flex-col min-[1024px]:gap-6">
+      <div ref={list} class="lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
         <For each={byMonth(props.items)} keyed={group => group.key}>
           {group => (
             <MonthGroup title={group().title} count={group().items.length}>
@@ -258,35 +258,6 @@ function EventsList() {
   );
 }
 
-function SearchField() {
-  return (
-    <div class="relative flex w-full max-w-full flex-1 items-center">
-      <span class="pointer-events-none absolute left-3.5 top-1/2 z-[2] flex size-[18px] -translate-y-1/2 items-center justify-center text-text-secondary">
-        <Icon name="magnifier" size={18} strokeWidth={2.5} />
-      </span>
-      <input
-        type="text"
-        value={searchText()}
-        placeholder={t('events_search_placeholder', 'Search appointments & events...')}
-        id="events-search-input"
-        class="w-full rounded-full border border-hairline bg-surface-alt py-[9px] pl-10 pr-[34px] text-[0.88rem] text-text shadow-card outline-none transition-[border-color,box-shadow,background-color] duration-200 ease-app focus:shadow-[inset_0_0_0_1px_var(--primary)]"
-        onInput={e => setSearchText(e.currentTarget.value)}
-      />
-      <Show when={query()}>
-        <button
-          type="button"
-          class="absolute right-3 top-1/2 z-[3] -translate-y-1/2 cursor-pointer border-0 bg-transparent px-1 py-0.5 text-[0.85rem] text-text-secondary"
-          title={t('events_search_clear', 'Clear search')}
-          aria-label={t('events_search_clear', 'Clear search')}
-          onClick={() => setSearchText('')}
-        >
-          ✕
-        </button>
-      </Show>
-    </div>
-  );
-}
-
 export function EventsPage() {
   return (
     <div class="mx-auto flex w-full flex-col gap-3.5">
@@ -308,7 +279,13 @@ export function EventsPage() {
         />
       </div>
       <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2.5">
-        <SearchField />
+        <SearchInput
+          id="events-search-input"
+          class="mb-0 w-full max-w-full flex-1"
+          value={searchText()}
+          onInput={setSearchText}
+          placeholder={t('events_search_placeholder', 'Search appointments & events...')}
+        />
       </div>
       <Show when={myDutyRequests().length}>
         <div class="mb-4">

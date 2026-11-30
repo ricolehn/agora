@@ -3,9 +3,12 @@
 export const inList = (list: unknown, item: unknown): boolean => Array.isArray(list) && list.includes(item);
 
 /** A list from an array, an object of entries (older data) or nothing. */
-export function safeList<T = any>(val: unknown): T[] {
+export function safeList<T>(val: readonly T[] | Readonly<Record<string, T>> | null | undefined): T[];
+/** The same for data whose shape the caller states ([T]; unknown without). */
+export function safeList<T = unknown>(val: unknown): T[];
+export function safeList(val: unknown): unknown[] {
   if (!val) return [];
-  return Array.isArray(val) ? (val as T[]) : (Object.values(val as object) as T[]);
+  return Array.isArray(val) ? val : Object.values(val as object);
 }
 
 export const fullName = (u: { firstName?: string; lastName?: string } | null | undefined): string =>
@@ -32,6 +35,18 @@ export function debounce<A extends unknown[]>(fn: (...args: A) => void, wait: nu
   return (...args: A) => {
     clearTimeout(timeout);
     timeout = setTimeout(() => fn(...args), wait);
+  };
+}
+
+/**
+ * For runs where the newest wins (a load still on its way must not overwrite what a newer one brought): each call
+ * starts a run and returns whether that run is still the newest one.
+ */
+export function newestWins(): () => () => boolean {
+  let newest = 0;
+  return () => {
+    const mine = ++newest;
+    return () => mine === newest;
   };
 }
 
@@ -64,11 +79,13 @@ export function parseUtcDate(str: unknown): Date {
 
 /** Receipt file names: a JSON list, a list, or comma separated (older records). */
 export function parseReceipts(receiptField: unknown): string[] {
-  if (Array.isArray(receiptField)) return receiptField.filter(Boolean);
+  const names = (list: unknown[]) => list.filter((name): name is string => typeof name === 'string' && name !== '');
+  if (Array.isArray(receiptField)) return names(receiptField);
   const trimmed = String(receiptField || '').trim();
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
     try {
-      return JSON.parse(trimmed).filter(Boolean);
+      const list = JSON.parse(trimmed);
+      if (Array.isArray(list)) return names(list);
     } catch {
       /* fall through to CSV */
     }
@@ -97,7 +114,7 @@ export const loadImage = (src: string) =>
 export const isHeic = (name = '', type = '') => /\.hei[cf]$/i.test(name) || type === 'image/heic' || type === 'image/heif';
 
 /** HEIC/HEIF (iPhone photos) to JPEG; the input unchanged when it is no HEIC or the conversion fails. */
-export async function convertHeic<T extends Blob>(file: T, quality: number, name = (file as unknown as File).name || ''): Promise<T | File | Blob> {
+export async function convertHeic<T extends Blob>(file: T, quality: number, name = file instanceof File ? file.name : ''): Promise<T | File | Blob> {
   if (!isHeic(name, file.type)) return file;
   try {
     // 1.3 MB of script: loaded on first use only

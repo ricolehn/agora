@@ -5,16 +5,10 @@ const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { REPO_ROOT, BACKEND_DIR, assertHas, freePort, waitFor, start, SERVER_ENTRY, FRONTEND_FIXTURE } = require('./helpers');
+const { BACKEND_DIR, assertHas } = require('./helpers');
 const { startFakeNextcloud } = require('./fakeNextcloud');
+const { PASSWORD, hasPocketBase, httpClient, setUpCommunity, startInstance } = require('./instance');
 
-const POCKETBASE_BIN = process.env.POCKETBASE_BIN || '';
-const hasPocketBase = POCKETBASE_BIN !== '' && fs.existsSync(POCKETBASE_BIN);
-if (!hasPocketBase && process.env.REQUIRE_POCKETBASE === '1') {
-  throw new Error(`REQUIRE_POCKETBASE=1 but no PocketBase binary at POCKETBASE_BIN="${POCKETBASE_BIN}"`);
-}
-
-const PASSWORD = 'test-Passwort-1';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 /** A ZIP archive's entries by name ({ name: text }; folders end with "/"), checked against their checksums. */
@@ -43,44 +37,15 @@ function unzip(buffer) {
 }
 
 describe('api', { skip: !hasPocketBase && 'set POCKETBASE_BIN to run the HTTP tests' }, () => {
-  const processes = [];
+  let instance;
   let base;
   let pocketbaseUrl;
   let dataRoot;
   let preSetupLogin;
-  const tokens = {};
-  const uids = {};
-
-  // One small client: JSON in, { status, body, headers } out; never throws on HTTP errors
-  async function call(who, method, url, body, { form = false } = {}) {
-    const headers = { 'X-Forwarded-For': `10.42.0.${Object.keys(tokens).indexOf(who) + 2}` };
-    if (who && tokens[who]) headers.Authorization = `Bearer ${tokens[who]}`;
-    if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
-    const res = await fetch(base + url, { method, headers, body: form ? body : body === undefined ? undefined : JSON.stringify(body) });
-    const text = await res.text();
-    let parsed = text;
-    try { parsed = JSON.parse(text); } catch { /* text body */ }
-    return { status: res.status, body: parsed, headers: res.headers };
-  }
-  const ok = async (promise) => {
-    const res = await promise;
-    assert.ok(res.status < 300, `expected success, got ${res.status}: ${JSON.stringify(res.body).slice(0, 300)}`);
-    return res.body;
-  };
+  // The client of the whole suite; account() makes a fresh member for one test (keeps the tests independent)
+  const http = httpClient();
+  const { call, ok, login, account, tokens, uids } = http;
   const read = async (who, dbPath) => (await ok(call(who, 'GET', `/api/db?path=${dbPath}`))) || {};
-  const login = async (who, email) => {
-    tokens[who] = (await ok(call(null, 'POST', '/api/auth/login', { email, password: PASSWORD }))).token;
-    uids[who] = (await ok(call(who, 'GET', '/api/auth/me'))).user.uid;
-  };
-  // A fresh account for one test (keeps the tests independent of each other)
-  const account = async (who, firstName, extra = {}) => {
-    const email = `${who}@test.local`;
-    await ok(call('owner', 'POST', '/api/admin/users', {
-      firstName, lastName: 'Test', email, password: PASSWORD, pays: true, admin: false, status: 'vollverdiener', memberSince: '2025-01-01', ...extra
-    }));
-    await login(who, email);
-    return uids[who];
-  };
   // The database snapshot the AI gets with a question of [who] (a stand-in provider takes the prompt)
   async function aiSnapshot(who) {
     const http = require('http');
@@ -138,57 +103,22 @@ describe('api', { skip: !hasPocketBase && 'set POCKETBASE_BIN to run the HTTP te
     });
     await new Promise((resolve) => hub.listen(0, '127.0.0.1', resolve));
     hubBase = `http://127.0.0.1:${hub.address().port}`;
-    const [port, pbPort] = await Promise.all([freePort(), freePort()]);
-    dataRoot = fs.mkdtempSync(path.join(require('os').tmpdir(), 'agora-api-'));
-    const pbDir = path.join(dataRoot, 'pb');
-    base = `http://127.0.0.1:${port}`;
-    pocketbaseUrl = `http://127.0.0.1:${pbPort}`;
-
-    processes.push(start('pocketbase', POCKETBASE_BIN, ['serve', '--dir', pbDir, '--automigrate=false', '--http', `127.0.0.1:${pbPort}`], {}));
-    await waitFor(`http://127.0.0.1:${pbPort}/api/health`, 'PocketBase', processes);
-
-    processes.push(start('backend', process.execPath, [SERVER_ENTRY], {
-      PORT: String(port),
-      POCKETBASE_PORT: String(pbPort),
-      POCKETBASE_BIN,
-      POCKETBASE_DIR: pbDir,
-      DATA_DIR: path.join(dataRoot, 'data'),
-      FRONTEND_DIR: FRONTEND_FIXTURE,
+    instance = await startInstance('agora-api-', {
       NODE_ENV: 'test',
-      // Polls are switched off by default; their API is tested here all the same
-      AGORA_FEATURE_POLLS: '1',
       AGORA_AI_URL_ANTHROPIC: `${hubBase}/anthropic`,
       AGORA_AI_URL_OPENAI: `${hubBase}/openai/v1`,
       AGORA_AI_URL_GEMINI: `${hubBase}/gemini`
-    }));
-    await waitFor(`${base}/api/status`, 'backend', processes);
-
+    });
+    ({ base, pocketbaseUrl, root: dataRoot } = instance);
+    http.base = base;
+    // Before the setup the instance answers nothing but the setup (checked in the first test)
     preSetupLogin = await call(null, 'POST', '/api/auth/login', { email: 'owner@test.local', password: PASSWORD });
-    const setup = await ok(call(null, 'POST', '/api/setup', {
-      appName: 'Testgemeinde',
-      adminUser: { firstName: 'Olga', lastName: 'Owner', email: 'owner@test.local', password: PASSWORD }
-    }));
-    tokens.owner = setup.token;
-    uids.owner = setup.user.id || setup.user.uid;
-
-    // Treasurer (group with manage_finances) and two plain members
-    const group = await ok(call('owner', 'POST', '/api/admin/groups', { name: 'Kasse', permissions: ['manage_finances'] }));
-    const member = (firstName, email) => ok(call('owner', 'POST', '/api/admin/users', {
-      firstName, lastName: 'Test', email, password: PASSWORD, pays: true, admin: false, status: 'vollverdiener', memberSince: '2025-01-01'
-    }));
-    await member('Theo', 'treasurer@test.local');
-    await member('Max', 'max@test.local');
-    await member('Mia', 'mia@test.local');
-    await login('treasurer', 'treasurer@test.local');
-    await login('max', 'max@test.local');
-    await login('mia', 'mia@test.local');
-    await ok(call('owner', 'PUT', `/api/admin/users/${uids.treasurer}/groups`, { groups: [group.id || group.group?.id] }));
+    await setUpCommunity(http);
   });
 
-  after(() => {
+  after(async () => {
     hub?.close();
-    for (const child of processes.reverse()) if (child.exitCode === null) child.kill();
-    if (dataRoot) fs.rmSync(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await instance?.close();
   });
 
   test('setup mode blocks the API until the first setup, which only runs once', async () => {
@@ -496,6 +426,23 @@ describe('api', { skip: !hasPocketBase && 'set POCKETBASE_BIN to run the HTTP te
     const logo = await call(null, 'GET', '/assets/church-logo.svg');
     assert.equal(logo.status, 200);
     assert.match(logo.headers.get('content-security-policy') || '', /sandbox/);
+    // It is asked for again on every load (an upload shows at once), but only sent again when it changed
+    assert.equal(logo.headers.get('cache-control'), 'no-cache');
+    assert.ok(logo.headers.get('etag'), 'an ETag to ask with');
+    // (a browser checking its copy; fetch would add Cache-Control: no-cache to a request with If-None-Match, as a forced
+    // reload does, and then the file is always sent whole)
+    const unchanged = await new Promise((resolve, reject) => {
+      require('http').get(`${base}/assets/church-logo.svg`, { headers: { 'If-None-Match': logo.headers.get('etag'), 'X-Forwarded-For': '10.42.9.1' } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      }).on('error', reject);
+    });
+    assert.equal(unchanged, 304);
+    // The web app's build files (assets/build, named after their content) may be kept for a year, the others not
+    const built = await call(null, 'GET', '/assets/build/app-Ab12Cd34.js');
+    assert.equal(built.status, 200);
+    assert.equal(built.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal((await call(null, 'GET', '/assets/app.js')).headers.get('cache-control'), 'public, max-age=0');
   });
 
   test('languages: answers follow the app, then the user, then the instance default; English is the base', async () => {
@@ -729,8 +676,20 @@ describe('api', { skip: !hasPocketBase && 'set POCKETBASE_BIN to run the HTTP te
     assert.equal(me.canViewFinances, false);
     assert.equal((await register('zweiter@test.local', String(code))).status, 403, 'the used code no longer works');
 
-    // Sent by three people at the same moment, the code still lets exactly one in
+    // An address in use or no address at all is the person's to fix (not PocketBase's "Value must be unique."), and
+    // the code stays good for the next try; an admin creating the account is told the same
     const next = String(await read('owner', 'system/inviteCode'));
+    const taken = await call(null, 'POST', '/api/auth/register', { email: 'neu@test.local', password: PASSWORD, firstName: 'Nora', lastName: 'Doppelt', inviteCode: next }, { lang: 'de' });
+    assert.deepEqual([taken.status, taken.body], [400, { error: 'Diese E-Mail-Adresse wird bereits verwendet.' }]);
+    assert.equal(String(await read('owner', 'system/inviteCode')), next, 'a refused registration does not use up the code');
+    const byAdmin = async (email) => {
+      const answer = await call('owner', 'POST', '/api/admin/users', { firstName: 'Nora', lastName: 'Doppelt', email, password: PASSWORD });
+      return [answer.status, answer.body];
+    };
+    assert.deepEqual(await byAdmin('neu@test.local'), [400, { error: 'This e-mail address is already in use.' }]);
+    assert.deepEqual(await byAdmin('keine-adresse'), [400, { error: 'Please enter a valid e-mail address.' }]);
+
+    // Sent by three people at the same moment, the code still lets exactly one in
     const answers = await Promise.all(['gleich1', 'gleich2', 'gleich3'].map((name) => register(`${name}@test.local`, next)));
     assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 403, 403]);
     assert.notEqual(String(await read('owner', 'system/inviteCode')), next, 'and a new code is set');
@@ -1245,6 +1204,15 @@ describe('api', { skip: !hasPocketBase && 'set POCKETBASE_BIN to run the HTTP te
     }
     assert.equal((await call('max', 'POST', `/api/mentoring/threads/${threadId}/messages`, { text: 'Hallo?' })).status, 403);
     assert.ok(mentee);
+
+    // Two at once, as the mentor chose: a third person is turned away, and members no longer find a full mentor
+    await account('mila', 'Mila');
+    await account('mats', 'Mats');
+    await ok(call('mila', 'POST', '/api/mentoring/threads', { mentorId: mentor }));
+    assert.equal((await call('mats', 'POST', '/api/mentoring/threads', { mentorId: mentor })).status, 400);
+    const finds = async (who) => (await ok(call(who, 'GET', '/api/mentoring/mentors'))).some((m) => m.user === mentor);
+    assert.equal(await finds('mats'), false);
+    assert.equal(await finds('mentor'), true, 'the mentor still finds themselves');
   });
 
   test('page addresses: deep paths get the app (with <base href>), files and the API stay what they are', async () => {
@@ -1380,6 +1348,14 @@ describe('api', { skip: !hasPocketBase && 'set POCKETBASE_BIN to run the HTTP te
     assert.equal((await call('mia', 'DELETE', `/api/polls/${poll.id}`)).status, 403);
     await ok(call('max', 'POST', `/api/polls/${poll.id}/close`));
     await ok(call('owner', 'DELETE', `/api/polls/${poll.id}`));
+  });
+
+  test('polls: sent all at once, one person still gets no more than 20 running polls', async () => {
+    await account('umfragen', 'Uma');
+    const create = (n) => call('umfragen', 'POST', '/api/polls', { title: `Frage ${n}`, options: ['Ja', 'Nein'], endsAt: Date.now() + 86400000 });
+    const answers = await Promise.all(Array.from({ length: 25 }, (_, n) => create(n)));
+    assert.deepEqual([answers.filter((a) => a.status === 201).length, answers.filter((a) => a.status === 409).length], [20, 5]);
+    for (const answer of answers.filter((a) => a.status === 201)) await ok(call('umfragen', 'DELETE', `/api/polls/${answer.body.id}`));
   });
 
   test('polls and songs: object names and odd ids are just "not found", and nothing lives in the readable app state', async () => {
@@ -1527,6 +1503,7 @@ describe('api', { skip: !hasPocketBase && 'set POCKETBASE_BIN to run the HTTP te
     const pastToken = (await listed('owner', past)).publicToken;
     assertHas((await visitor('GET', `/api/public/events/${pastToken}`)).body, { isPast: true, registrationOpen: false });
     assert.equal((await visitor('POST', `/api/public/events/${pastToken}/register`, carla)).status, 400, 'over');
+    assert.equal((await call('mia', 'POST', `/api/events/${past}/register`, { action: 'register' })).status, 400, 'members neither');
     await ok(call('owner', 'DELETE', `/api/events/${past}`));
 
     // One place: Carla gets it, Dana waits; a second place lets Dana move up

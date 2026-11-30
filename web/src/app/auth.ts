@@ -1,19 +1,19 @@
 // Signing in and out. The compat layer restores the session on start (/api/auth/me) and reports every change of the
 // signed-in account here; this module loads the profile and the data, or shows the sign-in.
-import { createSignal } from 'solid-js';
+import { createSignal, onFlush } from 'solid-js';
 import {
-  api, apiJson, auth, createUserWithEmailAndPassword, db, get, onAuthStateChanged, ref, signInWithEmailAndPassword, signOut,
-  updatePassword
+  apiJson, auth, createUserWithEmailAndPassword, db, errorMessage, errorStatus, get, onAuthStateChanged, ref, signInWithEmailAndPassword,
+  signOut, updatePassword
 } from './api';
 import { clearData, loadData } from './data';
-import { onLanguageChange, t, uiLang } from './i18n';
+import { type Lang, onLanguageChange, t, uiLang } from './i18n';
 import { connectSSE, disconnectSSE } from './live';
-import { loadCurrentProfilePicture, setOwnPicture } from './pictures';
 import { resetRouting } from './router';
 import { currentUid, currentUser, patchCurrentUser, setCurrentUser, setIsAuthenticated, type User } from './session';
-import { hideLoading, setLoadingMessage, showLoading } from './shell';
+import { expectsSession, hideLoading, setLoadingMessage, showLoading } from './shell';
+import { setSignedIn } from './storage';
 import { alertMessage, confirmAction, showToast } from './toast';
-import { flushNow } from './flush';
+import type { SessionAnswer } from './types';
 
 // --- The sign-in screen ---
 export type AuthView = 'none' | 'login' | 'register';
@@ -45,21 +45,9 @@ export function onBeforeSignOut(fn: () => Promise<unknown> | unknown) {
   beforeSignOutHooks.push(fn);
 }
 
-const setLoggedInFlag = (on: boolean) => {
-  try {
-    if (on) localStorage.setItem('agora-is-logged-in', 'true');
-    else {
-      localStorage.removeItem('agora-is-logged-in');
-      localStorage.removeItem('nova-is-logged-in');
-    }
-  } catch {
-    /* private mode */
-  }
-};
-
 async function fetchUserProfile(uid: string, retries = 2): Promise<User | null> {
-  const snap = await get(ref(db, 'users/' + uid));
-  if (snap.exists()) return { ...snap.val(), uid };
+  const stored = (await get<Omit<User, 'uid'>>(ref(db, 'users/' + uid))).val();
+  if (stored) return { ...stored, uid };
   if (retries <= 0) return null;
   await new Promise(res => setTimeout(res, 400));
   return fetchUserProfile(uid, retries - 1);
@@ -69,9 +57,7 @@ async function fetchUserProfile(uid: string, retries = 2): Promise<User | null> 
 // profile and the data are loaded again
 async function bootstrapSuperAdmin(user: { uid: string }) {
   try {
-    const res = await api('/admin/bootstrap-super-admin', 'POST');
-    if (!res.ok) return;
-    const result = await res.json();
+    const result = await apiJson<{ isOwner?: boolean; isSuperAdmin?: boolean }>('/admin/bootstrap-super-admin', 'POST');
     if (!(result.isSuperAdmin || result.isOwner)) return;
     const current = currentUser();
     if (current?.owner && current?.superAdmin && current?.admin) return;
@@ -83,9 +69,9 @@ async function bootstrapSuperAdmin(user: { uid: string }) {
   }
 }
 
-// The server writes push messages and e-mails in the language the user's app resolved to; the time zone helps it find
-// the community's zone for duty reminders when the server has no TZ (Docker default UTC)
-function syncUserLanguage() {
+// The server writes push messages and e-mails in the language the user's app resolved to ([lang]); the time zone helps
+// it find the community's zone for duty reminders when the server has no TZ (Docker default UTC)
+function syncUserLanguage(lang: Lang) {
   const user = currentUser();
   const uid = currentUid();
   let timeZone = '';
@@ -95,24 +81,17 @@ function syncUserLanguage() {
     /* old browsers */
   }
   const value: Record<string, string> = {};
-  if (user?.language !== uiLang()) value.language = uiLang();
+  if (user?.language !== lang) value.language = lang;
   if (timeZone && user?.timeZone !== timeZone) value.timeZone = timeZone;
   if (!uid || !Object.keys(value).length) return;
   patchCurrentUser(value);
-  api('/db', 'PATCH', { path: `users/${uid}`, value }).catch(e => console.warn('Could not save the language:', e));
+  apiJson('/db', 'PATCH', { path: `users/${uid}`, value }).catch(e => console.warn('Could not save the language:', e));
 }
-onLanguageChange(() => syncUserLanguage());
+onLanguageChange(lang => syncUserLanguage(lang));
 
-// The boot screen of index.html covers the page until the app shows its own screen (loading or sign-in)
-const removeBootScreen = () => document.getElementById('boot')?.remove();
-
-const storedSessionHint = () => {
-  try {
-    return localStorage.getItem('agora-is-logged-in') === 'true' || localStorage.getItem('nova-is-logged-in') === 'true';
-  } catch {
-    return false;
-  }
-};
+// The boot screen of index.html covers the page until the app shows its own screen (loading or sign-in): it goes with
+// the update that draws that screen
+const removeBootScreen = () => onFlush(() => document.getElementById('boot')?.remove());
 
 // The account the compat layer last reported: undefined until its first report, null while nobody is signed in
 let reportedUid: string | null | undefined;
@@ -124,9 +103,8 @@ let endedUid: string | null = null;
 /** Wires the session to the app (once, at start). */
 export function startAuth() {
   // Nobody signed in on this device and no shared event's link: the sign-in right away, without waiting for the server
-  if (!storedSessionHint() && !/[?&](share|guest)=/.test(window.location.search)) {
+  if (!expectsSession()) {
     showAuthForm(true);
-    flushNow();
     removeBootScreen();
   }
   onAuthStateChanged(auth, async user => {
@@ -136,18 +114,16 @@ export function startAuth() {
         // where they were)
         if (user.uid !== endedUid) history.replaceState(null, '', '/');
         // The new session is stored: the fresh page restores it
-        setLoggedInFlag(true);
+        setSignedIn(true);
         showLoading(t('auth_loading_profile', 'Loading profile...'));
-        flushNow();
         location.reload();
         return;
       }
       reportedUid = user.uid;
       setAuthView('none');
       showLoading(t('auth_loading_profile', 'Loading profile...'));
-      flushNow();
       removeBootScreen();
-      setLoggedInFlag(true);
+      setSignedIn(true);
       // /auth/me carries the whole profile plus the computed fields (permissions, mentor status). Opening the app
       // already restored the session with it: no second round trip before the data; after a fresh login it is
       // asked once
@@ -155,16 +131,19 @@ export function startAuth() {
       const complete = 'isApprovedMentor' in account;
       const profile = complete
         ? null
-        : (await apiJson('/auth/me').then(data => data?.user || null).catch(() => null)) || (await fetchUserProfile(user.uid, 2));
+        : (await apiJson<SessionAnswer>('/auth/me').then(data => data?.user || null).catch(() => null)) || (await fetchUserProfile(user.uid, 2));
       if (!complete && !profile) setLoadingMessage(t('auth_profile_not_found', 'Profile not found, please contact an admin.'));
-      setCurrentUser({ ...(profile || { role: 'user', email: user.email, uid: user.uid }), ...account } as User);
+      const signedIn = { ...(profile || { role: 'user', email: user.email, uid: user.uid }), ...account } as User;
+      setCurrentUser(signedIn);
       setIsAuthenticated(true);
-      connectSSE();
-      void loadData(false, { freshUser: complete || 'isApprovedMentor' in (profile || {}) });
-      void bootstrapSuperAdmin(user);
-      void loadCurrentProfilePicture();
-      syncUserLanguage();
-      for (const fn of signedInHooks) fn(currentUser()!);
+      // What follows reads the account (the permission checks): it starts with the update that applies it
+      onFlush(() => {
+        connectSSE();
+        void loadData(false, { freshUser: complete || 'isApprovedMentor' in (profile || {}) });
+        void bootstrapSuperAdmin(user);
+        syncUserLanguage(uiLang());
+        for (const fn of signedInHooks) fn(signedIn);
+      });
     } else {
       // Every request the server turns away reports the signed-out state again: the sign-in someone is typing into
       // (and its error) stays as it is
@@ -173,7 +152,7 @@ export function startAuth() {
       reportedUid = null;
       // No live updates without a session (they would try again every few seconds)
       disconnectSSE();
-      setLoggedInFlag(false);
+      setSignedIn(false);
       setIsAuthenticated(false);
       resetRouting();
       setCurrentUser(null);
@@ -186,10 +165,8 @@ export function startAuth() {
       } else {
         showAuthForm(true);
       }
-      flushNow();
       removeBootScreen();
     }
-    flushNow();
   });
 }
 
@@ -203,9 +180,9 @@ export async function attemptLogin(email: string, password: string) {
     await signInWithEmailAndPassword(auth, email, password);
     setAuthView('none');
     showLoading(t('auth_loading_profile', 'Loading profile...'));
-  } catch (error: any) {
+  } catch (error) {
     console.error(error);
-    setAuthError(t('auth_login_failed', 'Login failed: ') + error.message);
+    setAuthError(t('auth_login_failed', 'Login failed: ') + errorMessage(error));
   }
 }
 
@@ -241,10 +218,10 @@ export async function attemptRegister(r: Registration) {
       lastName: r.lastName,
       name: `${r.firstName} ${r.lastName}`.trim()
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error(error);
     hideLoading();
-    setAuthError(error.status === 403 ? t('auth_invalid_code', 'Invalid registration code.') : t('auth_register_failed', 'Registration failed: ') + error.message);
+    setAuthError(errorStatus(error) === 403 ? t('auth_invalid_code', 'Invalid registration code.') : t('auth_register_failed', 'Registration failed: ') + errorMessage(error));
   }
 }
 
@@ -252,7 +229,6 @@ export async function logout() {
   history.replaceState(null, '', '/');
   try {
     disconnectSSE();
-    setOwnPicture(null);
     // While still signed in; a slow network must not keep anyone from signing out
     await Promise.race([Promise.all(beforeSignOutHooks.map(fn => fn())), new Promise(resolve => setTimeout(resolve, 3000))]).catch(() => {});
     await signOut(auth);
@@ -283,9 +259,9 @@ export async function changePassword(oldPassword: string, newPassword: string): 
     await updatePassword(auth.currentUser, oldPassword, newPassword);
     showToast(t('toast_password_changed', 'Password changed – please sign in again.'));
     return true;
-  } catch (error: any) {
+  } catch (error) {
     console.error(error);
-    showToast(t('alert_password_change_failed', 'Error changing password: ') + error.message, 'error');
+    showToast(t('alert_password_change_failed', 'Error changing password: ') + errorMessage(error), 'error');
     return false;
   }
 }
@@ -302,8 +278,8 @@ export async function deleteOwnAccount(password: string): Promise<boolean> {
     alertMessage(t('delete_account_done', 'Your account has been deleted.'));
     await logout();
     return true;
-  } catch (err: any) {
-    showToast(err.message || t('delete_account_failed', 'The account could not be deleted.'), 'error');
+  } catch (err) {
+    showToast(errorMessage(err) || t('delete_account_failed', 'The account could not be deleted.'), 'error');
     return false;
   }
 }

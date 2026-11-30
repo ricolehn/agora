@@ -1,13 +1,16 @@
 // What the two cards of the fees page and their dialogs share: the fees in the order of the settings, the state of a
-// change or a fresh start, the rows, the log of who changed what, and the numbers of a dialog as tiles.
+// change or a fresh start, the log of who changed what, and the numbers of a dialog as tiles (the rows of the cards
+// are ../../common.tsx: a member's standing orders are such rows too).
 import type { JSX } from '@solidjs/web';
 import { For, Show } from 'solid-js';
 import { dateTimeFormatter, euro, t } from '../../../../app/i18n';
 import { pad2 } from '../../../../app/util';
+import { StatePill } from '../../common';
 
 export const FEE_KEYS = ['vollverdiener', 'geringverdiener', 'keinverdiener'] as const;
 export type FeeKey = (typeof FEE_KEYS)[number];
-export type Fees = Partial<Record<FeeKey, number>>;
+import type { Fees } from '../../../../app/types';
+export type { Fees };
 
 /** "50,00 € / 25,00 € / 10,00 €": the monthly fees in the order of the fee settings. */
 export const feeListText = (fees: Fees | undefined) =>
@@ -31,44 +34,7 @@ export function feeStateLabel(state: string | undefined) {
 
 /** The state as a small pill (.so-row-state). */
 export function StateBadge(props: { state: string | undefined }) {
-  return (
-    <span
-      class={[
-        'shrink-0 rounded-full px-[9px] py-[3px] text-[0.72rem] font-[650]',
-        {
-          active: 'bg-[color-mix(in_srgb,var(--success)_13%,var(--surface))] text-[color-mix(in_srgb,var(--success)_85%,var(--text))]',
-          planned: 'bg-[color-mix(in_srgb,var(--warning)_15%,var(--surface))] text-[color-mix(in_srgb,var(--warning)_70%,var(--text))]',
-          ended: 'bg-surface-alt text-text-secondary'
-        }[feeStateOf(props.state)]
-      ]}
-    >
-      {feeStateLabel(props.state)}
-    </span>
-  );
-}
-
-/** The rows of a card (.so-rows) and one row (.so-row.fee-reset-row): a replaced one is quieter. */
-export function Rows(props: { class?: string; children?: JSX.Element }) {
-  return <div class={['overflow-hidden rounded-2xl border border-hairline bg-surface [&>*+*]:border-t [&>*+*]:border-hairline', props.class]}>{props.children}</div>;
-}
-export function Row(props: { ended: boolean; children?: JSX.Element }) {
-  return <div class={['flex items-center gap-3 py-[11px] pr-3 pl-4', { 'opacity-60': props.ended }]}>{props.children}</div>;
-}
-export const ROW_FACTS = 'text-[0.78rem] text-text-secondary';
-
-/** The round button at the end of a row (.so-row-edit): edit or take back. */
-export function RowButton(props: { icon: JSX.Element; label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-hairline bg-surface-alt text-text-secondary hover:bg-border-light hover:text-text [&+&]:-ml-1"
-      title={props.label}
-      aria-label={props.label}
-      onClick={() => props.onClick()}
-    >
-      {props.icon}
-    </button>
-  );
+  return <StatePill look={feeStateOf(props.state)}>{feeStateLabel(props.state)}</StatePill>;
 }
 
 /** The head of a card: its symbol in a tinted square, the title and a line about it (.fee-reset-head). */
@@ -87,8 +53,8 @@ export function FeeCardHead(props: { icon: JSX.Element; tone: 'success' | 'warni
         {props.icon}
       </span>
       <div class="min-w-0">
-        <h3 class="m-0 mb-[3px] text-[1rem] font-bold tracking-[-0.01em] text-text">{props.title}</h3>
-        <p class="m-0 text-[0.84rem] leading-normal text-text-secondary">{props.desc}</p>
+        <h3 class="m-0 mb-[3px] text-100 font-bold tracking-[-0.01em] text-text">{props.title}</h3>
+        <p class="m-0 text-85 leading-normal text-text-secondary">{props.desc}</p>
       </div>
     </div>
   );
@@ -97,18 +63,18 @@ export function FeeCardHead(props: { icon: JSX.Element; tone: 'success' | 'warni
 /** The quiet line below a card's controls (.fee-reset-form-hint). */
 export function FormHint(props: { id?: string; children?: JSX.Element }) {
   return (
-    <p id={props.id} class="mt-2 text-[0.8rem] leading-[1.45] text-text-secondary">
+    <p id={props.id} class="mt-2 text-80 leading-[1.45] text-text-secondary">
       {props.children}
     </p>
   );
 }
 
 /** Who set or took back what, the newest first (the last ten), folded away below a card. */
-export function FeeLog(props: { id: string; entries: any[]; textOf: (entry: any, name: string) => string }) {
+export function FeeLog<E extends { byName?: string; at?: number }>(props: { id: string; entries: E[]; textOf: (entry: E, name: string) => string }) {
   const lines = () => [...props.entries].reverse().slice(0, 10);
   return (
     <Show when={lines().length > 0}>
-      <details id={props.id} class="mt-3.5 text-[0.8rem] text-text-secondary">
+      <details id={props.id} class="mt-3.5 text-80 text-text-secondary">
         <summary class="cursor-pointer font-semibold">{t('fee_reset_log_title', 'Changes')}</summary>
         <ul class="mt-2 flex flex-col gap-1.5 p-0">
           {/* By position: every load of the data brings the log anew (fresh objects for the same lines) */}
@@ -116,9 +82,7 @@ export function FeeLog(props: { id: string; entries: any[]; textOf: (entry: any,
             {entry => (
               <li class="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
                 {props.textOf(entry(), entry().byName || t('status_unknown', 'Unknown'))}
-                <Show when={entry().at}>
-                  <span class="whitespace-nowrap opacity-75">{dateTimeFormatter.format(new Date(entry().at))}</span>
-                </Show>
+                <Show when={entry().at}>{at => <span class="whitespace-nowrap opacity-75">{dateTimeFormatter.format(new Date(at()))}</span>}</Show>
               </li>
             )}
           </For>
@@ -145,9 +109,9 @@ export function ImpactTile(props: { side: ImpactSide; label: string; tone: 'dang
       ]}
       style={{ '--tone': props.side.count ? `var(--${props.tone})` : 'var(--text-secondary)' }}
     >
-      <span class="text-[1.2rem] font-[750] tracking-[-0.02em] text-[color-mix(in_srgb,var(--tone)_78%,var(--text))] tabular-nums">{euro(props.side.total)}</span>
-      <span class="text-[0.8rem] font-semibold text-text">{props.label}</span>
-      <span class="text-[0.76rem] text-text-secondary">{membersText(props.side.count)}</span>
+      <span class="text-120 font-[750] tracking-[-0.02em] text-[color-mix(in_srgb,var(--tone)_78%,var(--text))] tabular-nums">{euro(props.side.total)}</span>
+      <span class="text-80 font-semibold text-text">{props.label}</span>
+      <span class="text-75 text-text-secondary">{membersText(props.side.count)}</span>
     </div>
   );
 }
@@ -155,13 +119,13 @@ export function ImpactTile(props: { side: ImpactSide; label: string; tone: 'dang
 /** A few short lines below the numbers (.fee-reset-facts). */
 export function Facts(props: { facts: string[] }) {
   return (
-    <ul class="mt-0.5 flex list-disc flex-col gap-[5px] pl-[18px] text-[0.84rem] leading-[1.45] text-text-secondary">
+    <ul class="mt-0.5 flex list-disc flex-col gap-[5px] pl-[18px] text-85 leading-[1.45] text-text-secondary">
       <For each={props.facts.filter(Boolean)}>{fact => <li>{fact}</li>}</For>
     </ul>
   );
 }
 
 /** Cancel and the action of a dialog side by side (.fee-reset-actions). */
-export function DialogActions(props: { children?: JSX.Element }) {
+export function ActionPair(props: { children?: JSX.Element }) {
   return <div class="flex gap-2.5 [&>*]:flex-1">{props.children}</div>;
 }

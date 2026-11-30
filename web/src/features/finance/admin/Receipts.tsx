@@ -3,8 +3,7 @@
 // receipts of a record, ReceiptFileRow is one receipt as a compact row (lists to manage receipts in).
 import type { JSX } from '@solidjs/web';
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
-import { flushNow } from '../../../app/flush';
-import { fetchReceiptImage } from '../../../app/data';
+import { fetchReceiptImage } from '../../../app/receipts';
 import { t } from '../../../app/i18n';
 import { closeModal, openModal } from '../../../app/modals';
 import { isPdfReceipt, parseReceipts } from '../../../app/util';
@@ -17,8 +16,9 @@ import { Modal } from '../../../ui/Modal';
  *  symbol. */
 export const receiptLinkClass = (compact = false): JSX.ClassValue => [
   buttonClass({ variant: 'secondary', size: 'small' }),
-  '!rounded-lg !border-border !bg-surface !text-text no-underline',
-  compact ? '!p-1.5' : '!gap-1.5 !px-3 !py-1.5'
+  // Its fill stays on hover too: the secondary's hover fill is for an enabled button, and a link is none
+  'rounded-lg border-border text-text no-underline',
+  compact ? 'p-1.5' : 'gap-1.5 px-3 py-1.5'
 ];
 
 // --- The large view of a picture ---
@@ -27,7 +27,6 @@ const [preview, setPreview] = createSignal<{ title: string; url: string; filenam
 /** Opens a receipt picture large (receipt-preview-modal), with its download. */
 export function showReceiptImage(title: string, url: string, filename: string) {
   setPreview({ title: title || t('receipt', 'Receipt'), url, filename });
-  flushNow();
   openModal('receipt-preview-modal');
 }
 
@@ -109,7 +108,7 @@ function ReceiptCard(props: { url: string; filename: string }) {
         fallback={
           <div class="flex min-w-0 items-center gap-2.5">
             <PdfThumb />
-            <span class="truncate text-[0.85rem] font-semibold text-text">{props.filename}</span>
+            <span class="truncate text-85 font-semibold text-text">{props.filename}</span>
           </div>
         }
       >
@@ -139,7 +138,7 @@ export function useReceiptUrls(filenames: () => string[]): () => ReceiptUrls {
   const key = createMemo(() => JSON.stringify(filenames()));
   const [loaded, setLoaded] = createSignal<(ReceiptUrls & { key: string }) | null>(null);
   createEffect(key, json => {
-    const names: string[] = JSON.parse(json);
+    const names = JSON.parse(json) as string[];
     const urls: string[] = [];
     let current = true;
     if (names.length) {
@@ -185,7 +184,7 @@ export function ReceiptList(props: ReceiptListProps) {
     <div
       class={[
         danger ? 'text-danger' : 'text-text-secondary',
-        details() ? ['text-center', { 'text-[0.9rem]': !danger }] : 'mt-2.5 text-[0.8rem]'
+        details() ? ['text-center', { 'text-90': !danger }] : 'mt-2.5 text-80'
       ]}
     >
       {text}
@@ -195,7 +194,7 @@ export function ReceiptList(props: ReceiptListProps) {
     <Switch>
       <Match when={receipts().status === 'loading'}>
         <Spinner class={details() ? 'mx-auto my-5' : 'mx-auto my-2.5'} />
-        <div class={['text-center', { 'text-[0.8rem] text-text-secondary': !details() }]}>{t('loading_receipts', 'Loading receipt(s)...')}</div>
+        <div class={['text-center', { 'text-80 text-text-secondary': !details() }]}>{t('loading_receipts', 'Loading receipt(s)...')}</div>
       </Match>
       <Match when={receipts().status === 'error'}>{note(t('error_loading_receipts', 'Receipt(s) could not be loaded.'), true)}</Match>
       <Match when={!filenames().length}>{note(t('no_receipts', 'No receipts available.'))}</Match>
@@ -217,7 +216,7 @@ export function ReceiptFileRow(props: { preview: JSX.Element; name: string; mute
     <div class="flex items-center justify-between gap-2.5 rounded-xl border border-border bg-surface-alt px-3 py-2 transition-transform duration-200">
       <div class="flex min-w-0 flex-1 items-center gap-2.5">
         {props.preview}
-        <span class={['truncate text-[0.85rem]', props.muted ? 'text-text-secondary' : 'font-semibold text-text']}>{props.name}</span>
+        <span class={['truncate text-85', props.muted ? 'text-text-secondary' : 'font-semibold text-text']}>{props.name}</span>
       </div>
       <Show when={props.actions}>
         <div class="flex gap-1.5">{props.actions}</div>

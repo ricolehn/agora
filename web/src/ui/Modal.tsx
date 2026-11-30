@@ -61,11 +61,12 @@ export interface ModalProps {
 }
 
 // The panel's frame: surface, 90% wide up to 420px, 20px corners, a soft large shadow (a plain border in the dark)
+// The panel's size and corners are weak: a dialog's own class for them wins (the report fills the screen on phones)
 const PANEL_SURFACE =
-  'w-[90%] max-w-[420px] rounded-[20px] bg-surface text-text shadow-[var(--shadow-lg),0_0_0_1px_var(--hairline)] ' +
+  'weak:w-[90%] weak:max-w-[420px] weak:rounded-[20px] bg-surface text-text shadow-[var(--shadow-lg),0_0_0_1px_var(--hairline)] ' +
   'dark:border dark:border-border dark:shadow-[0_20px_40px_-10px_rgba(0,0,0,0.6),0_2px_12px_rgba(0,0,0,0.35)]';
-const PANEL_ENHANCED = 'flex max-h-[min(90vh,660px)] flex-col overflow-hidden';
-const PANEL_CLASSIC = 'block max-h-[88vh] overflow-y-auto px-5 pb-5';
+const PANEL_ENHANCED = 'flex weak:max-h-[min(90vh,660px)] flex-col overflow-hidden';
+const PANEL_CLASSIC = 'block weak:max-h-[88vh] overflow-y-auto px-5 pb-5';
 // It rises a little and grows into place, with a slight overshoot
 const PANEL_MOTION = '[transition:translate_0.35s_cubic-bezier(0.175,0.885,0.32,1.275),scale_0.35s_cubic-bezier(0.175,0.885,0.32,1.275)]';
 
@@ -75,7 +76,7 @@ export function CloseButton(props: { onClick: () => void; class?: string; label?
     <button
       type="button"
       class={[
-        'flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent px-1 py-0 text-[1.8rem] leading-none font-normal text-text-secondary',
+        'flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent px-1 py-0 text-180 leading-none font-normal text-text-secondary',
         'transition-colors duration-200 focus:text-danger focus:outline-none focus-visible:rounded-[4px] focus-visible:outline-2 focus-visible:outline-danger',
         props.class
       ]}
@@ -107,14 +108,14 @@ export function ModalHeader(props: {
     >
       <div class="flex items-center gap-2.5">
         <Show when={props.icon}>
-          <div class={['flex size-9 shrink-0 items-center justify-center rounded-[9px] text-[1.1rem]', props.iconClass]}>{props.icon}</div>
+          <div class={['flex weak:size-9 shrink-0 items-center justify-center weak:rounded-[9px] weak:text-110', props.iconClass]}>{props.icon}</div>
         </Show>
         <div>
-          <div id={props.id ? `${props.id}-title` : undefined} class="text-[1.05rem] leading-[1.2] font-bold text-text">
+          <div id={props.id ? `${props.id}-title` : undefined} class="text-105 leading-[1.2] font-bold text-text">
             {props.title}
           </div>
           <Show when={props.subtitle}>
-            <div class="mt-0.5 text-[0.74rem] font-normal text-text-secondary">{props.subtitle}</div>
+            <div class="mt-0.5 text-75 font-normal text-text-secondary">{props.subtitle}</div>
           </Show>
         </div>
       </div>
@@ -128,14 +129,14 @@ export function ModalHeader(props: {
 
 // Buttons placed straight in the body: one even height, a little smaller (the primary keeps its dark shadow)
 const BODY_BUTTONS =
-  '[&>.btn]:mt-0.5! [&>.btn]:h-10! [&>.btn]:min-h-10 [&>.btn]:rounded-[10px]! [&>.btn]:text-[0.9rem]! [&>.btn]:font-semibold! ' +
+  '[&>.btn]:mt-0.5 [&>.btn]:h-10 [&>.btn]:min-h-10 [&>.btn]:rounded-[10px] [&>.btn]:text-90 [&>.btn]:font-semibold ' +
   '[&>.btn]:shadow-[0_2px_6px_rgba(var(--glow-rgb),0.2)] dark:[&>.btn-primary]:shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_1px_2px_rgba(0,0,0,0.45)]';
 
 /** The scrolling body of a dialog (.modal-body-enhanced): fields, labels, block buttons and buttons placed straight in
  *  it are compact; 10px between its parts. */
 export function ModalBody(props: { class?: string; ref?: (el: HTMLDivElement) => void; children?: JSX.Element }) {
   return (
-    <div ref={props.ref} class={['flex flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-4 pt-[14px] pb-4', BODY_BUTTONS, props.class]}>
+    <div ref={props.ref} class={['flex flex-1 flex-col weak:gap-2.5 overflow-y-auto overscroll-contain px-4 pt-[14px] pb-4', BODY_BUTTONS, props.class]}>
       <DialogBodyContext value={true}>{props.children}</DialogBodyContext>
     </div>
   );
@@ -257,7 +258,7 @@ export function Modal(props: ModalProps) {
                 when={!props.classic}
                 fallback={
                   <>
-                    <div class="sticky top-0 z-10 mb-5 flex justify-between bg-[var(--frost-surface)] pt-6 text-[1.2rem] font-extrabold text-text [backdrop-filter:var(--frost)]">
+                    <div class="sticky top-0 z-10 mb-5 flex justify-between bg-[var(--frost-surface)] pt-6 text-120 font-extrabold text-text [backdrop-filter:var(--frost)]">
                       <h3 id={`${props.id}-title`} class={props.titleClass ?? 'text-[1.17em] font-bold'}>
                         {props.title}
                       </h3>
@@ -282,18 +283,27 @@ export function Modal(props: ModalProps) {
   );
 }
 
+/** The small capitalised label above a part of a dialog's body (a field, a choice). */
+export const PART_LABEL = 'text-72 font-extrabold tracking-[0.05em] text-text-secondary uppercase';
+
+/** A part of a dialog's body without a card: its label and fields 8px apart; [ruled]: a line 14px above it. */
+export function ModalPart(props: { ruled?: boolean; children: JSX.Element }) {
+  return <div class={['flex flex-col gap-2', { 'border-t border-border-light pt-3.5': props.ruled }]}>{props.children}</div>;
+}
+
 /** A section of a dialog's body: a soft card with a small capitalised header (.modal-section-card / -header). */
 export function ModalSection(props: { icon?: JSX.Element; title?: JSX.Element; class?: string; children?: JSX.Element }) {
   return (
     <div
       class={[
-        'flex flex-col gap-2 rounded-[12px] border border-border-light bg-surface-alt px-3 py-2.5 [transition:border-color_0.2s_ease,box-shadow_0.2s_ease]',
+        // Its parts in a column (weak: a caller's display wins)
+        'weak:flex flex-col gap-2 rounded-[12px] border border-border-light bg-surface-alt px-3 py-2.5 [transition:border-color_0.2s_ease,box-shadow_0.2s_ease]',
         'focus-within:border-primary focus-within:shadow-[0_0_0_2.5px_rgba(var(--brand-rgb),0.15)] dark:border-white/8 dark:bg-white/3 dark:focus-within:border-primary',
         props.class
       ]}
     >
       <Show when={props.title || props.icon}>
-        <div class="flex items-center gap-1.5 text-[0.7rem] font-bold tracking-[0.05em] text-text-secondary uppercase">
+        <div class="flex items-center gap-1.5 text-70 font-bold tracking-[0.05em] text-text-secondary uppercase">
           <Show when={props.icon}>
             <span>{props.icon}</span>
           </Show>

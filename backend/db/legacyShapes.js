@@ -4,6 +4,7 @@
 // shapes from its tables and runs the same functions on them, so every number comes out exactly as before.
 const crypto = require('crypto');
 const { preprocessPersonServerSide } = require('../derivedData');
+const { amountValue } = require('./codec');
 
 function normalizeRecordListInput(value) {
   if (!value) return [];
@@ -28,8 +29,7 @@ function calculateTotalPaid(payments) {
   const list = normalizeRecordListInput(payments);
   let sum = 0;
   for (let i = 0; i < list.length; i++) {
-    const amount = Number(String(list[i]?.amount || 0).replace(/\.(?=.*,)/g, '').replace(',', '.'));
-    if (Number.isFinite(amount)) sum += amount;
+    sum += amountValue(list[i]?.amount);
   }
   return sum;
 }
@@ -97,19 +97,6 @@ function buildExpenseRecordPayload(expense, index = 0) {
   };
 }
 
-function groupRecordsBy(records, keyField) {
-  const acc = {};
-  for (let i = 0, len = records.length; i < len; i++) {
-    const record = records[i];
-    const key = record?.[keyField];
-    if (key) {
-      if (!acc[key]) acc[key] = [];
-      acc[key].push(record);
-    }
-  }
-  return acc;
-}
-
 function getChildRecordIdentity(record) {
   return toOptionalText(
     record?.data?.id
@@ -168,19 +155,6 @@ function buildPersonRecordPayload(personKey, value) {
   };
 }
 
-function buildRequestRecordPayload(requestKey, value) {
-  return {
-    requestKey: String(requestKey),
-    userId: value?.userId ? String(value.userId) : '',
-    personId: value?.personId ? String(value.personId) : '',
-    personName: value?.personName ? String(value.personName) : '',
-    type: value?.type ? String(value.type) : '',
-    status: value?.status ? String(value.status) : '',
-    timestamp: typeof value?.timestamp === 'number' ? value.timestamp : null,
-    data: value || null
-  };
-}
-
 /**
  * True when a write based on version [expected] would overwrite a newer state. null / undefined: no check. Records
  * from before the version field have an empty one until their next write: '' is a version too.
@@ -220,12 +194,8 @@ module.exports = {
   buildPaymentRecordPayload,
   buildStatusHistoryRecordPayload,
   buildExpenseRecordPayload,
-  groupRecordsBy,
-  getChildRecordIdentity,
-  toSortedChildValues,
   hydratePersonRecord,
   buildPersonRecordPayload,
-  buildRequestRecordPayload,
   isOutdatedVersion,
   isDeletedPerson,
   deletedPersonPayload

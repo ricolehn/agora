@@ -1,20 +1,18 @@
 // The song editor (song-edit-modal), a page like "New poll": title, writers and key; lyrics with chords and a live
 // preview; the CCLI song number and copyright. Leaving with changes asks first.
 import { Show, createSignal } from 'solid-js';
-import { apiJson } from '../../app/api';
+import { errorMessage } from '../../app/api';
 import { t } from '../../app/i18n';
 import { closeModal, closeMultipleModals, isModalOpen, openModal, setModalCloseGuard } from '../../app/modals';
 import { confirmAction, showToast } from '../../app/toast';
 import { debounce } from '../../app/util';
-import { parseSong } from '../../lib/songbook.js';
+import { parseSong } from '../../lib/songbook';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
-import { ListIcon } from '../polls/PollCreate';
-import { DeleteButton, EDITOR_FIELD, EDITOR_INPUT, EditorCard, EditorField, EditorPage, TITLE_INPUT } from '../polls/ui';
+import { DeleteButton, EDITOR_FIELD, EDITOR_INPUT, EditorCard, EditorField, EditorPage, TITLE_INPUT } from '../../ui/pages';
 import { SongLines } from './SongLines';
-import { type Song, dropSong, putSong, songbookLicense, songs } from './store';
+import { type Song, deleteSong, saveSong, savingSong, songbookLicense, songs } from './store';
 import { openSongId } from './view';
-import { flushNow } from '../../app/flush';
 
 const [editSongId, setEditSongId] = createSignal<string | null>(null);
 const [title, setTitle] = createSignal('');
@@ -23,17 +21,19 @@ const [songKey, setSongKey] = createSignal('');
 const [ccli, setCcli] = createSignal('');
 const [copyright, setCopyright] = createSignal('');
 const [content, setContent] = createSignal('');
-const [saving, setSaving] = createSignal(false);
 // What the preview shows: the text and key a moment after typing stops
 const [preview, setPreview] = createSignal({ content: '', key: '' });
 const updatePreview = debounce((text: string, key: string) => setPreview({ content: text, key }), 150);
 
-// The fields as they are on the page; leaving the editor with changes asks first (back button, Cancel, Escape, back
+// The fields of a song as one text: leaving the editor with changes asks first (back button, Cancel, Escape, back
 // gesture)
-const SONG_FIELDS = ['song-edit-name', 'song-edit-artist', 'song-edit-key', 'song-edit-ccli', 'song-edit-copyright', 'song-edit-content'];
-const fieldsState = () => JSON.stringify(SONG_FIELDS.map(id => (document.getElementById(id) as HTMLInputElement | null)?.value || ''));
+const fieldsState = (song: Partial<Song> | null) =>
+  JSON.stringify([song?.title || '', song?.artist || '', song?.key || '', song?.ccli || '', song?.copyright || '', song?.content || '']);
+const typed = () => fieldsState({ title: title(), artist: artist(), key: songKey(), ccli: ccli(), copyright: copyright(), content: content() });
 let snapshot = '';
-setModalCloseGuard('song-edit-modal', () => fieldsState() === snapshot || confirmAction(t('songbook_discard', 'Discard your changes?')));
+// The guard is asked when the editor is about to close (a plain callback, not a reactive scope)
+// eslint-disable-next-line solid/reactivity
+setModalCloseGuard('song-edit-modal', () => typed() === snapshot || confirmAction(t('songbook_discard', 'Discard your changes?')));
 
 /** A new song (the "+" of the songbook) or [song] to edit. */
 export function openSongEditor(song: Song | null = null) {
@@ -45,12 +45,11 @@ export function openSongEditor(song: Song | null = null) {
   setCopyright(song?.copyright || '');
   setContent(song?.content || '');
   setPreview({ content: song?.content || '', key: song?.key || '' });
-  flushNow();
+  snapshot = fieldsState(song);
   openModal('song-edit-modal');
-  snapshot = fieldsState();
 }
 
-async function saveSong() {
+function submitSong() {
   const edited = songs().find(s => s.id === editSongId());
   const payload = {
     title: title(),
@@ -63,45 +62,31 @@ async function saveSong() {
     copyright: copyright(),
     content: content()
   };
-  const id = editSongId();
-  setSaving(true);
-  try {
-    const saved = id
-      ? await apiJson<Song>(`/songs/${encodeURIComponent(id)}`, 'PUT', payload)
-      : await apiJson<Song>('/songs', 'POST', payload);
-    putSong(saved);
-    closeModal('song-edit-modal', false, true);
-    showToast(t('songbook_saved', 'Song saved'));
-  } catch (err: any) {
-    showToast(err.message, 'error');
-  } finally {
-    setSaving(false);
-  }
+  // A song the server refuses keeps the editor open with what was typed
+  saveSong(editSongId(), payload).then(
+    () => {
+      closeModal('song-edit-modal', false, true);
+      showToast(t('songbook_saved', 'Song saved'));
+    },
+    err => showToast(errorMessage(err), 'error')
+  );
 }
 
-async function deleteSong() {
+/** The editor (and the song's page it was opened from) closes and the song leaves the songbook at once; when the
+ *  server refuses, it comes back with the reason. */
+function removeSong() {
   const id = editSongId();
   if (!id || !confirmAction(t('songbook_delete_confirm', 'Delete the song for good?'))) return;
-  try {
-    await apiJson(`/songs/${encodeURIComponent(id)}`, 'DELETE');
-    // Opened from its page: both close together (one step back in the history, not two)
-    if (openSongId() === id && isModalOpen('song-view-modal')) closeMultipleModals(['song-edit-modal', 'song-view-modal']);
-    else closeModal('song-edit-modal', false, true);
-    dropSong(id);
-    showToast(t('songbook_deleted', 'Song deleted'));
-  } catch (err: any) {
-    showToast(err.message, 'error');
-  }
+  // Opened from its page: both close together (one step back in the history, not two)
+  if (openSongId() === id && isModalOpen('song-view-modal')) closeMultipleModals(['song-edit-modal', 'song-view-modal']);
+  else closeModal('song-edit-modal', false, true);
+  deleteSong(id).then(
+    () => showToast(t('songbook_deleted', 'Song deleted')),
+    err => showToast(errorMessage(err), 'error')
+  );
 }
 
-const RightsIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <circle cx="12" cy="12" r="10" />
-    <path d="M14.8 9a3 3 0 1 0 0 6" />
-  </svg>
-);
-
-const HELP = 'm-0 text-[0.82rem] leading-[1.5] text-text-secondary';
+const HELP = 'm-0 text-82 leading-[1.5] text-text-secondary';
 
 export function SongEditorModal() {
   const editing = () => !!editSongId();
@@ -114,14 +99,14 @@ export function SongEditorModal() {
       savebar={
         <>
           <Show when={editing()}>
-            <DeleteButton id="song-delete-btn" class="m-0 min-h-12" onClick={() => void deleteSong()}>
+            <DeleteButton id="song-delete-btn" class="m-0 min-h-12" onClick={removeSong}>
               {t('polls_delete', 'Delete')}
             </DeleteButton>
           </Show>
           <Button variant="secondary" class="m-0 min-h-12" onClick={() => closeModal('song-edit-modal')}>
             {t('btn_cancel', 'Cancel')}
           </Button>
-          <Button id="song-save-btn" class="m-0 min-h-12" disabled={saving()} onClick={() => void saveSong()}>
+          <Button id="song-save-btn" class="m-0 min-h-12" disabled={savingSong()} onClick={submitSong}>
             {t('btn_save', 'Save')}
           </Button>
         </>
@@ -137,7 +122,7 @@ export function SongEditorModal() {
           value={title()}
           onInput={e => setTitle(e.currentTarget.value)}
         />
-        <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-2.5 max-[480px]:grid-cols-1">
+        <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-2.5 max-mini:grid-cols-1">
           <input
             type="text"
             id="song-edit-artist"
@@ -162,13 +147,13 @@ export function SongEditorModal() {
           />
         </div>
       </EditorCard>
-      <EditorCard tone="indigo" icon={<ListIcon />} label={t('songbook_text', 'Lyrics & chords')}>
+      <EditorCard tone="indigo" icon={<Icon name="list" size={16} />} label={t('songbook_text', 'Lyrics & chords')}>
         <p class={HELP}>
           {t('songbook_help', 'Chords in square brackets right before the syllable: [G]Amazing [D]grace. Sections with # at the start of a line, e.g. # Chorus. Empty line = new paragraph.')}
         </p>
         <textarea
           id="song-edit-content"
-          class={[EDITOR_FIELD, 'min-h-[260px] resize-y py-3 font-[family-name:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace] text-[0.92rem] leading-[1.6]']}
+          class={[EDITOR_FIELD, 'min-h-[260px] resize-y py-3 font-[family-name:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace] text-92 leading-[1.6]']}
           rows="14"
           maxlength="20000"
           placeholder={'# Verse 1\n[G]Amazing [C]grace, how [G]sweet the sound'}
@@ -178,22 +163,22 @@ export function SongEditorModal() {
             updatePreview(e.currentTarget.value, songKey());
           }}
         />
-        <div class="text-[0.72rem] font-extrabold tracking-[0.06em] text-text-secondary uppercase">{t('songbook_preview', 'Preview')}</div>
+        <div class="text-72 font-extrabold tracking-[0.06em] text-text-secondary uppercase">{t('songbook_preview', 'Preview')}</div>
         <div
           id="song-edit-preview"
-          class="flex-none rounded-[14px] bg-surface-alt px-[14px] py-[14px] text-[length:var(--song-base)] leading-[1.5] text-text [--song-base:1rem] max-[480px]:px-[18px] max-[480px]:py-0 md:px-7 md:py-0 md:[--song-base:1.2rem]"
+          class="flex-none rounded-[14px] bg-surface-alt px-[14px] py-[14px] text-[length:var(--song-base)] leading-[1.5] text-text [--song-base:1rem] max-mini:px-[18px] max-mini:py-0 md:px-7 md:py-0 md:[--song-base:1.2rem]"
         >
           {/* The hint also when the text has nothing to show (only {title}, {key} ... lines), as before */}
           <Show
             when={parseSong(preview().content, { declaredKey: preview().key }).length}
-            fallback={<span class="text-[0.86rem] text-text-secondary">{t('songbook_preview_empty', 'The song appears here as it will be shown.')}</span>}
+            fallback={<span class="text-85 text-text-secondary">{t('songbook_preview_empty', 'The song appears here as it will be shown.')}</span>}
           >
             <SongLines content={preview().content} declaredKey={preview().key} />
           </Show>
         </div>
       </EditorCard>
-      <EditorCard tone="amber" icon={<RightsIcon />} label={t('songbook_rights', 'Rights')}>
-        <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-2.5 max-[480px]:grid-cols-1">
+      <EditorCard tone="amber" icon={<Icon name="copyright" size={16} />} label={t('songbook_rights', 'Rights')}>
+        <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-2.5 max-mini:grid-cols-1">
           <EditorField label={t('songbook_ccli_song', 'CCLI song number')}>
             <input
               type="text"

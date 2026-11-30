@@ -1,8 +1,8 @@
 // Changing or deleting a booked entry (edit-payment-modal, confirm-delete-modal): a member's payment on the latest
 // copy of the member's record, a donation or an expense (with its receipts) in the stored list.
 import { For, Match, Show, Switch, createSignal } from 'solid-js';
-import { flushNow } from '../../../app/flush';
-import { findPerson, mutateCollection, mutatePerson, replaceById, sumAmounts, uploadReceipt } from '../../../app/data';
+import { findPerson, mutateCollection, mutatePerson, replaceById, sumAmounts } from '../../../app/data';
+import { uploadReceipt } from '../../../app/receipts';
 import { t } from '../../../app/i18n';
 import { closeModal, closeMultipleModals, openModal } from '../../../app/modals';
 import { canManageFinances } from '../../../app/session';
@@ -12,10 +12,13 @@ import { Button } from '../../../ui/Button';
 import { Spinner } from '../../../ui/feedback';
 import { Field, Input, Label } from '../../../ui/form';
 import { MODAL_TINTS, Modal, ModalBody, ModalHeader, ModalSection } from '../../../ui/Modal';
-import { findPaymentIndex, parseAmount } from '../../../lib/finance.js';
+import { findPaymentIndex, parseAmount } from '../../../lib/finance';
 import { FeeResetNote, feeResetPaymentHint } from '../common';
 import { DownloadLink, OpenPdfLink, ReceiptFileRow, ReceiptThumb, useReceiptUrls } from './Receipts';
 import { refreshFinanceViews, type Transaction } from './state';
+import { Icon } from '../../../ui/Icon';
+import type { BookingFields } from '../../../app/types';
+import { errorMessage } from '../../../app/api';
 
 type EntryType = 'payment' | 'donation' | 'expense';
 interface EditedEntry {
@@ -23,7 +26,7 @@ interface EditedEntry {
   targetIndex: number;
   type: EntryType;
   paymentId: string | null;
-  original: any;
+  original: BookingFields;
   label: string;
 }
 
@@ -36,10 +39,10 @@ const [receipts, setReceipts] = createSignal<string[]>([]);
 const [saving, setSaving] = createSignal(false);
 let newReceiptsInput: HTMLInputElement | undefined;
 
-const matchesPaymentId = (id: unknown) => (entry: any, i: number) => String(entry.id ?? `idx-${i}`) === String(id);
+const matchesPaymentId = (id: unknown) => (entry: { id?: unknown }, i: number) => String(entry.id ?? `idx-${i}`) === String(id);
 /** The list with the entry changed; a donation or expense deleted meanwhile is an error (it used to say "updated"
  *  while nothing was saved: a list without the entry is not written). */
-function changedEntry(list: any[], id: unknown, fields: Record<string, unknown>) {
+function changedEntry<T extends { id?: unknown }>(list: T[], id: unknown, fields: Partial<T>) {
   const next = replaceById(list, id, fields);
   if (!next) throw new Error('The entry was deleted in the meantime');
   return next;
@@ -70,7 +73,6 @@ export function openEditPayment(tx: Transaction) {
   setIssuer(isExpense ? payment.issuer || payment.name || '' : '');
   setReceipts(isExpense ? parseReceipts(payment.receipt) : []);
   setSaving(false);
-  flushNow();
   openModal('edit-payment-modal');
 }
 
@@ -102,9 +104,9 @@ async function saveEditedPayment() {
       for (const file of newReceiptsInput?.files || []) {
         try {
           names.push(await uploadReceipt(file, who || 'Beleg', day));
-        } catch (uploadErr: any) {
+        } catch (uploadErr) {
           console.error('Error uploading new receipt in edit:', uploadErr);
-          showToast(t('alert_upload_error_for', 'Failed to upload: ') + file.name + ' - ' + uploadErr.message, 'error');
+          showToast(t('alert_upload_error_for', 'Failed to upload: ') + file.name + ' - ' + errorMessage(uploadErr), 'error');
           throw uploadErr;
         }
       }
@@ -163,11 +165,8 @@ function deleteEditReceipt(filename: string) {
 function EditReceiptRow(props: { filename: string }) {
   const state = useReceiptUrls(() => [props.filename]);
   const Remove = () => (
-    <Button variant="danger" size="small" class="!rounded-lg !p-1.5" title={t('btn_delete', 'Delete')} onClick={() => deleteEditReceipt(props.filename)}>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <polyline points="3 6 5 6 21 6" />
-        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-      </svg>
+    <Button variant="danger" size="small" class="rounded-lg p-1.5" title={t('btn_delete', 'Delete')} onClick={() => deleteEditReceipt(props.filename)}>
+      <Icon name="trash" size={14} />
     </Button>
   );
   return (
@@ -176,7 +175,7 @@ function EditReceiptRow(props: { filename: string }) {
         <ReceiptFileRow preview={<Spinner size={16} stroke={2} class="m-0" />} name={props.filename} muted />
       </Match>
       <Match when={state().status === 'error'}>
-        <ReceiptFileRow preview={<span class="text-[1.25rem]">⚠️</span>} name={props.filename} actions={<Remove />} />
+        <ReceiptFileRow preview={<span class="text-125">⚠️</span>} name={props.filename} actions={<Remove />} />
       </Match>
       <Match when={state().urls[0]}>
         {url => (
@@ -206,12 +205,12 @@ function EditPaymentForm(props: { entry: EditedEntry }) {
     <>
       <ModalSection icon="💶" title={t('modal_section_amount_date', 'Amount & date')}>
         <div class="relative flex items-center">
-          <span class="pointer-events-none absolute left-3 z-[1] text-[1.1rem] leading-none font-bold text-primary">€</span>
+          <span class="pointer-events-none absolute left-3 z-[1] text-110 leading-none font-bold text-primary">€</span>
           <Input
             type="text"
             inputmode="decimal"
             id="edit-payment-amount"
-            class="!h-[38px] !rounded-[9px] !bg-surface !pl-7 !text-[1.15rem] !font-bold tracking-[-0.01em] !text-text"
+            class="h-[38px] rounded-[9px] bg-surface pl-7 text-115 font-bold tracking-[-0.01em] text-text"
             value={amount()}
             onInput={e => setAmount(e.currentTarget.value)}
           />
@@ -243,9 +242,9 @@ function EditPaymentForm(props: { entry: EditedEntry }) {
       </ModalSection>
       <Show when={isExpense()}>
         {/* Its parts sit close together, without the sections' gaps (as before) */}
-        <ModalSection icon="📎" title={t('manage_receipts', 'Manage Receipts')} class="!block">
+        <ModalSection icon="📎" title={t('manage_receipts', 'Manage Receipts')} class="block">
           <div class="mb-1.5 flex flex-col gap-2">
-            <For each={receipts()} fallback={<div class="text-[0.85rem] text-text-secondary">{t('no_receipts', 'No receipts available.')}</div>}>
+            <For each={receipts()} fallback={<div class="text-85 text-text-secondary">{t('no_receipts', 'No receipts available.')}</div>}>
               {name => <EditReceiptRow filename={name} />}
             </For>
           </div>
@@ -288,12 +287,7 @@ export function EditPaymentDialog() {
               if (canManageFinances() && edited()) openModal('confirm-delete-modal');
             }}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="3 6 5 6 21 6" />
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-              <line x1="10" y1="11" x2="10" y2="17" />
-              <line x1="14" y1="11" x2="14" y2="17" />
-            </svg>
+            <Icon name="trashLines" size={20} />
           </button>
         </ModalHeader>
         <ModalBody>
@@ -302,11 +296,11 @@ export function EditPaymentDialog() {
       </Modal>
       <Modal id="confirm-delete-modal" plain maxWidth="380px" labelledBy="title-confirm-delete">
         <div class="p-5 text-center">
-          <div class="mb-3 text-[2.2rem] text-danger">⚠️</div>
-          <h3 id="title-confirm-delete" class="mb-2 text-[1.15rem] font-bold text-text">
+          <div class="mb-3 text-220 text-danger">⚠️</div>
+          <h3 id="title-confirm-delete" class="mb-2 text-115 font-bold text-text">
             {t('modal_delete_trans_title', 'Delete Transaction?')}
           </h3>
-          <p class="mb-5 text-[0.86rem] leading-[1.4] text-text-secondary">
+          <p class="mb-5 text-85 leading-[1.4] text-text-secondary">
             {t('modal_delete_trans_desc', 'Are you sure you want to permanently delete this payment? This cannot be undone.')}
           </p>
           <div class="flex gap-2.5">

@@ -1,10 +1,10 @@
 // System settings: the AI provider (service, address, key, model, effort per question) and whether the AI is on.
-import { createSignal, createStore } from 'solid-js';
-import { API, api, apiJson } from '../../app/api';
+import { createSignal } from 'solid-js';
+import { API, apiJson, errorMessage } from '../../app/api';
 import { t } from '../../app/i18n';
 import { isSuperAdminUser, setAiEnabled } from '../../app/session';
 import { showToast } from '../../app/toast';
-import { flushNow } from '../../app/flush';
+import { createForm } from '../../ui/form';
 
 export type AiProvider = 'anthropic' | 'gemini' | 'openai' | 'custom';
 export type AiEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -20,6 +20,16 @@ export const AI_PROVIDER_MODELS: Record<AiProvider, string[]> = {
 const isProvider = (value: unknown): value is AiProvider => typeof value === 'string' && Object.hasOwn(AI_PROVIDER_MODELS, value);
 const isEffort = (value: unknown): value is AiEffort => AI_EFFORTS.includes(value as AiEffort);
 
+/** The stored AI settings as the server shows them (the key only as "***"); one of an earlier version names no service. */
+interface AiConfigAnswer {
+  enabled?: boolean;
+  provider?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+  effort?: string;
+}
+
 export interface AiForm {
   enabled: boolean;
   provider: AiProvider;
@@ -28,15 +38,8 @@ export interface AiForm {
   model: string;
   effort: AiEffort;
 }
-const [aiForm, setAiForm] = createStore<AiForm>({ enabled: false, provider: 'custom', baseUrl: '', apiKey: '', model: '', effort: 'medium' });
-export { aiForm };
-export function setAiField<K extends keyof AiForm>(key: K, value: AiForm[K]) {
-  setAiForm(form => {
-    form[key] = value;
-  });
-  // Applied at once: a save right after the change reads it
-  flushNow();
-}
+const [aiForm, setAiField, setAiForm] = createForm<AiForm>({ enabled: false, provider: 'custom', baseUrl: '', apiKey: '', model: '', effort: 'medium' });
+export { aiForm, setAiField };
 
 // Does the server store the service and the effort level? A server of an earlier version does not - also the previous
 // backend that runs while the database upgrade could not finish (backend/legacy): it answers without a service, talks
@@ -79,22 +82,21 @@ export function selectAiProvider(value: string) {
     if (provider !== savedProvider && form.apiKey === '***') form.apiKey = '';
     else if (provider === savedProvider && !form.apiKey) form.apiKey = '***';
   });
-  flushNow();
 }
 
 // A server of an earlier version: the service stays the OpenAI-compatible one and the effort level cannot be chosen,
-// and the note says why - with the reason the database upgrade gives when the previous backend runs in its place
-async function showAiServerSupport(supported: boolean) {
+// and the note says why - with the reason the database upgrade gives when the previous backend runs in its place.
+// [provider]: the service the form shows (just written: the form's store shows it with Solid's next update)
+async function showAiServerSupport(supported: boolean, provider = aiForm.provider) {
   setProvidersSupported(supported);
-  flushNow();
-  if (!supported && aiForm.provider !== 'custom') selectAiProvider('custom');
+  if (!supported && provider !== 'custom') selectAiProvider('custom');
   if (supported) {
     setServerNote(null);
     return;
   }
   // The previous backend reports why the upgrade waits (/api/status → upgrade)
   const upgrade = await fetch(`${API}/status`)
-    .then(res => res.json())
+    .then(res => res.json() as Promise<{ upgrade?: { reason?: string } | null } | null>)
     .then(status => status?.upgrade || null)
     .catch(() => null);
   // A newer answer came in the meantime
@@ -110,9 +112,7 @@ export async function loadAiConfig({ fresh = false } = {}) {
   if (!isSuperAdminUser()) return;
   try {
     const editsBefore = aiFormEdits;
-    const res = await api('/admin/ai-config');
-    if (!res.ok) return;
-    const data = await res.json();
+    const data = await apiJson<AiConfigAnswer>('/admin/ai-config');
     setAiEnabled(!!data.enabled);
     // A server of an earlier version names no service (see providersSupported)
     const supported = typeof data.provider === 'string';
@@ -128,8 +128,7 @@ export async function loadAiConfig({ fresh = false } = {}) {
       form.model = data.model || '';
       form.effort = isEffort(data.effort) ? data.effort : 'medium';
     });
-    flushNow();
-    void showAiServerSupport(supported);
+    void showAiServerSupport(supported, savedProvider);
   } catch (err) {
     console.error('The AI settings could not be loaded:', err);
   }
@@ -151,7 +150,7 @@ export async function saveAiConfig() {
   try {
     // Another service needs its own key (an empty one would replace the stored key)
     if (payload.provider !== savedProvider && !payload.apiKey.trim()) throw new Error(t('ai_key_needed', 'Please enter the API key for the chosen provider.'));
-    const saved = await apiJson('/admin/ai-config', 'PUT', payload);
+    const saved = await apiJson<AiConfigAnswer>('/admin/ai-config', 'PUT', payload);
     // What the server stored: one of an earlier version names no service - it keeps the OpenAI-compatible one. The page
     // then shows what the server has and why, instead of "saved" for a choice that is gone on the next visit
     if ((typeof saved.provider === 'string' ? saved.provider : 'custom') !== payload.provider) {
@@ -165,8 +164,8 @@ export async function saveAiConfig() {
     savedModel = payload.model;
     setAiEnabled(payload.enabled);
     showToast(t('toast_ai_saved', 'AI settings saved'));
-  } catch (err: any) {
+  } catch (err) {
     console.error(err);
-    showToast(t('alert_ai_save_failed', 'Could not save AI settings: ') + (err.message || t('error_unknown', 'Unknown error')), 'error');
+    showToast(t('alert_ai_save_failed', 'Could not save AI settings: ') + (errorMessage(err) || t('error_unknown', 'Unknown error')), 'error');
   }
 }

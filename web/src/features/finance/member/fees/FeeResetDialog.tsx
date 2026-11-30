@@ -13,8 +13,9 @@ import { Button } from '../../../../ui/Button';
 import { Icon } from '../../../../ui/Icon';
 import { MODAL_TINTS, Modal, ModalSection } from '../../../../ui/Modal';
 import { Field, Input } from '../../../../ui/form';
-import { typedDayMatches } from '../../../../lib/finance.js';
-import { DialogActions, Facts, ImpactTile, type ImpactSide } from './common';
+import { typedDayMatches } from '../../../../lib/finance';
+import { ActionPair, Facts, ImpactTile, type ImpactSide } from './common';
+import type { FeeReset, FeeResetLogEntry } from '../../../../app/types';
 
 type ResetImpact = { date: string; firstMonth: string; inEffect?: boolean; behind: ImpactSide; ahead: ImpactSide };
 
@@ -80,7 +81,7 @@ async function confirmFeeReset() {
     attempt(
       async () => {
         // The day goes twice: the server takes nothing that was not confirmed (backend/routes/finance.js)
-        const data = await apiJson(current.remove ? '/admin/fee-reset/remove' : '/admin/fee-reset', 'POST', { date: current.date, confirmDate: current.date, password: secret }, failed);
+        const data = await apiJson<{ resets?: FeeReset[]; log?: FeeResetLogEntry[] }>(current.remove ? '/admin/fee-reset/remove' : '/admin/fee-reset', 'POST', { date: current.date, confirmDate: current.date, password: secret }, failed);
         applyFeeResets(data);
         closeModal('fee-reset-modal');
         setResetDay('');
@@ -146,7 +147,7 @@ export function FeeResetDialog() {
       subtitle={shown() ? longDayText(shown()!.impact.date) : ''}
       icon={<Icon name="rotate" size={18} strokeWidth={2.4} />}
       iconClass={MODAL_TINTS.feeReset}
-      class="!max-h-[min(90vh,760px)]"
+      class="max-h-[min(90vh,760px)]"
     >
       <Show when={shown()}>{view => <ResetEffects impact={view().impact} remove={view().remove} />}</Show>
       <ModalSection icon="✍️" title={t('fee_reset_modal_confirm', 'Confirm')}>
@@ -176,7 +177,7 @@ export function FeeResetDialog() {
           />
         </Field>
       </ModalSection>
-      <DialogActions>
+      <ActionPair>
         <Button variant="secondary" onClick={() => closeModal('fee-reset-modal')}>
           {t('btn_cancel', 'Cancel')}
         </Button>
@@ -192,7 +193,7 @@ export function FeeResetDialog() {
         >
           {shown()?.remove ? t('fee_reset_remove_btn', 'Take back') : t('fee_reset_set_btn', 'Start afresh')}
         </Button>
-      </DialogActions>
+      </ActionPair>
     </Modal>
   );
 }

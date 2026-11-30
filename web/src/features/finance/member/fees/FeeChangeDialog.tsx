@@ -14,8 +14,9 @@ import { Button } from '../../../../ui/Button';
 import { Icon } from '../../../../ui/Icon';
 import { MODAL_TINTS, Modal, ModalSection } from '../../../../ui/Modal';
 import { Field, Input, Select } from '../../../../ui/form';
-import { parseAmount } from '../../../../lib/finance.js';
-import { DialogActions, FEE_KEYS, Facts, ImpactTile, addMonths, type FeeKey, type Fees } from './common';
+import { parseAmount } from '../../../../lib/finance';
+import { ActionPair, FEE_KEYS, Facts, ImpactTile, addMonths, type FeeKey, type Fees } from './common';
+import type { FeePlan } from '../../../../app/types';
 
 type FeeDraft = {
   /** New fees from a month (not an entry being edited). */
@@ -51,7 +52,7 @@ const [confirmBusy, setConfirmBusy] = createSignal(false);
 
 const chosenMonth = () => `${year()}-${month()}`;
 // The fees that count in [ym] as the card knows them (the entries come earliest first)
-const feesOfPlanMonth = (ym: string): Fees => safeList<any>(feePlan()?.entries).filter(entry => !entry.from || entry.from <= ym).pop()?.fees || {};
+const feesOfPlanMonth = (ym: string): Fees => (feePlan()?.entries ?? []).filter(entry => !entry.from || entry.from <= ym).pop()?.fees || {};
 // An amount as it is typed: "45.5" / "45,5"
 const feeInputText = (amount: unknown) => String(Number(amount) || 0).replace('.', uiLang() === 'en' ? '.' : ',');
 
@@ -63,12 +64,13 @@ export function openFeeChange(from?: string | null) {
   const plan = feePlan();
   if (!isSuperAdminUser() || !plan) return;
   const adding = from === undefined;
-  const entry = adding ? null : safeList<any>(plan.entries).find(e => (e.from || null) === (from || null));
+  const entry = adding ? null : (plan.entries.find(e => (e.from || null) === (from || null)) ?? null);
   if (!adding && !entry) return;
   // New fees count from next month unless the admin says otherwise: nobody is behind for a month that has begun
-  const startMonth: string | null = adding ? addMonths(plan.month, 1) : entry.from;
-  setDraft({ adding, base: !adding && !entry.from, replaces: entry?.from || undefined, touched: new Set() });
-  const fees: Fees = entry ? entry.fees : feesOfPlanMonth(startMonth!);
+  const nextMonth = addMonths(plan.month, 1);
+  const startMonth = entry ? entry.from : nextMonth;
+  setDraft({ adding, base: !!entry && !entry.from, replaces: entry?.from || undefined, touched: new Set() });
+  const fees: Fees = entry ? entry.fees : feesOfPlanMonth(nextMonth);
   setAmounts({ vollverdiener: feeInputText(fees.vollverdiener), geringverdiener: feeInputText(fees.geringverdiener), keinverdiener: feeInputText(fees.keinverdiener) });
   // Fifteen years back, ten ahead (as far as the server takes a month) - and the year of the entry, wherever it lies
   const thisYear = Number(plan.month.slice(0, 4));
@@ -78,7 +80,7 @@ export function openFeeChange(from?: string | null) {
   setMonth((startMonth || plan.month).slice(5, 7));
   setYear((startMonth || plan.month).slice(0, 4));
   setMode(adding ? 'add' : 'edit');
-  setShownFrom(adding ? undefined : entry.from || null);
+  setShownFrom(entry ? entry.from || null : undefined);
   setImpact(null);
   setStep('form');
   openModal('fee-change-modal');
@@ -142,10 +144,10 @@ async function confirmFeeChange() {
   await once('fee-change-confirm', () =>
     attempt(
       async () => {
-        const data = await apiJson(current.remove ? '/admin/fees/remove' : '/admin/fees', 'POST', { ...current.body, version: current.version }, failed).catch(async err => {
+        const data = await apiJson<FeePlan>(current.remove ? '/admin/fees/remove' : '/admin/fees', 'POST', { ...current.body, version: current.version }, failed).catch(async err => {
           // Someone else changed the fees since the numbers were shown: show what is there now, nothing was saved
           if (err.status === 409) {
-            applyFeePlan(await apiJson('/fees').catch(() => null));
+            applyFeePlan(await apiJson<FeePlan>('/fees').catch(() => null));
             backToFeeChange();
           }
           throw err;
@@ -183,8 +185,8 @@ function monthHint(): { text: string; warning: boolean } {
   const plan = feePlan();
   if (!current || current.remove || !plan) return { text: '', warning: false };
   const ym = chosenMonth();
-  const first = safeList<any>(plan.entries).find(entry => entry.from)?.from;
-  const taken = !current.base && ym !== current.replaces && safeList<any>(plan.entries).some(entry => entry.from === ym);
+  const first = plan.entries.find(entry => entry.from)?.from;
+  const taken = !current.base && ym !== current.replaces && plan.entries.some(entry => entry.from === ym);
   const text = current.base
     ? first
       ? t('fees_hint_start_until', 'Counts for every month before {month}.', { month: monthText(first) })
@@ -210,7 +212,7 @@ function FeeChangeForm() {
   return (
     <div id="fee-change-form" class="flex flex-col gap-2.5">
       <ModalSection icon="💶" title={t('fees_form_amounts', 'Fee per month')}>
-        <div class="grid grid-cols-3 gap-2.5 max-[480px]:grid-cols-1">
+        <div class="grid grid-cols-3 gap-2.5 max-mini:grid-cols-1">
           <For each={FEE_KEYS}>
             {key => (
               <Field class="min-w-0" for={`fee-change-${key}`} label={<span class="block truncate">{`${labels()[key]} (€)`}</span>}>
@@ -245,19 +247,19 @@ function FeeChangeForm() {
         </Show>
         <p
           id="fee-change-hint"
-          class={['mt-2 text-[0.82rem] leading-[1.45]', monthHint().warning ? 'text-[color-mix(in_srgb,var(--warning)_70%,var(--text))]' : 'text-text-secondary']}
+          class={['mt-2 text-82 leading-[1.45]', monthHint().warning ? 'text-[color-mix(in_srgb,var(--warning)_70%,var(--text))]' : 'text-text-secondary']}
         >
           {monthHint().text}
         </p>
       </ModalSection>
-      <DialogActions>
+      <ActionPair>
         <Button variant="secondary" onClick={() => closeModal('fee-change-modal')}>
           {t('btn_cancel', 'Cancel')}
         </Button>
         <Button id="btn-fee-change-review" busy={reviewBusy()} busyText={t('btn_loading', 'Loading...')} onClick={() => void reviewFeeChange()}>
           {t('fee_reset_review_btn', 'Review…')}
         </Button>
-      </DialogActions>
+      </ActionPair>
     </div>
   );
 }
@@ -301,11 +303,11 @@ function FeeChangeReview(props: { impact: Impact }) {
             <For each={stretches()}>
               {stretch => (
                 <div class="flex flex-col gap-0.5 rounded-xl border border-hairline bg-surface px-3 py-2.5">
-                  <strong class="mb-px text-[0.9rem] font-bold text-text">{stretchWhen(stretch)}</strong>
+                  <strong class="mb-px text-90 font-bold text-text">{stretchWhen(stretch)}</strong>
                   {/* Every fee that differs on a line of its own - "Full earner   €50.00 → €60.00" */}
                   <For each={FEE_KEYS.filter(key => (stretch.before?.[key] || 0) !== (stretch.after?.[key] || 0))}>
                     {key => (
-                      <span class="flex justify-between gap-3 text-[0.84rem] leading-[1.45] text-text-secondary">
+                      <span class="flex justify-between gap-3 text-85 leading-[1.45] text-text-secondary">
                         {labels()[key]}
                         <b class="shrink-0 font-semibold text-text tabular-nums">{`${euro(stretch.before?.[key] || 0)} → ${euro(stretch.after?.[key] || 0)}`}</b>
                       </span>
@@ -329,14 +331,14 @@ function FeeChangeReview(props: { impact: Impact }) {
         </Show>
         <Facts facts={facts()} />
       </ModalSection>
-      <DialogActions>
+      <ActionPair>
         <Button id="btn-fee-change-back" variant="secondary" onClick={() => backToFeeChange()}>
           {mode() === 'remove' ? t('btn_cancel', 'Cancel') : t('btn_back', 'Back')}
         </Button>
         <Button id="btn-fee-change-confirm" busy={confirmBusy()} busyText={t('setup_btn_saving', 'Saving...')} onClick={() => void confirmFeeChange()}>
           {mode() === 'remove' ? t('fee_reset_remove_btn', 'Take back') : t('btn_save', 'Save')}
         </Button>
-      </DialogActions>
+      </ActionPair>
     </div>
   );
 }
@@ -356,7 +358,7 @@ export function FeeChangeDialog() {
       subtitle={subtitle()}
       icon={<Icon name="coin" size={18} strokeWidth={2.2} />}
       iconClass={MODAL_TINTS.feeChange}
-      class="!max-h-[min(90vh,760px)]"
+      class="max-h-[min(90vh,760px)]"
     >
       <Show when={step() === 'review' && impact()} fallback={<FeeChangeForm />}>
         {shown => <FeeChangeReview impact={shown()} />}

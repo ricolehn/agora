@@ -10,7 +10,6 @@ import { Input } from '../../ui/form';
 import { MODAL_TINTS, Modal, ModalSection } from '../../ui/Modal';
 import { filterByGroup, groupFilter, refreshGroupsAndUsers } from './accounts';
 import { CheckItem, CheckList, DialogActions } from './parts';
-import { flushNow } from '../../app/flush';
 
 const MODAL_ID = 'manage-group-modal';
 
@@ -24,7 +23,6 @@ export function openGroupModal(group: { id: string; name: string; permissions?: 
   setGroupId(group ? group.id : '');
   setGroupName(group ? group.name : '');
   setPermissions(Array.isArray(group?.permissions) ? [...group.permissions] : []);
-  flushNow();
   openModal(MODAL_ID);
 }
 
@@ -94,7 +92,7 @@ export function GroupDialog() {
         </ModalSection>
         <ModalSection icon="🛡️" title={t('group_permissions_title', 'Permission Flags')}>
           <CheckList id="manage-group-permissions-list">
-            <For each={systemPermissions()} fallback={<div class="text-[0.85rem] text-text-secondary">{t('admin_no_permissions', 'No permission definitions found.')}</div>}>
+            <For each={systemPermissions()} fallback={<div class="text-85 text-text-secondary">{t('admin_no_permissions', 'No permission definitions found.')}</div>}>
               {p => (
                 <CheckItem
                   checked={permissions().includes(p.id)}
@@ -112,7 +110,7 @@ export function GroupDialog() {
               <Button
                 variant="danger"
                 size="small"
-                class="border border-[rgba(239,68,68,0.3)] !rounded-[10px] !bg-[rgba(239,68,68,0.12)] !px-3.5"
+                class="border border-[rgba(239,68,68,0.3)] rounded-[10px] bg-[rgba(239,68,68,0.12)] px-3.5"
                 onClick={() => void deleteCurrentGroup()}
               >
                 {t('btn_delete_group', 'Delete Group')}

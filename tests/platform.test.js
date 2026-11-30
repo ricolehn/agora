@@ -79,6 +79,24 @@ describe('i18n', () => {
   });
 });
 
+describe('route errors', () => {
+  const { route } = require(path.join(BACKEND_DIR, 'routes', 'http'));
+  const { conflict } = require(path.join(BACKEND_DIR, 'httpError'));
+  const answer = async (handler, { sent = false } = {}) => {
+    const res = { headersSent: sent, code: 200, body: null, status(code) { this.code = code; return this; }, json(body) { this.body = body; this.headersSent = true; return this; } };
+    await route('The list could not be loaded', handler)({ method: 'GET', originalUrl: '/api/list' }, res);
+    return [res.code, res.body];
+  };
+
+  test("an error meant for the person keeps its status and text; anything else is the route's text, never the server's", async (t) => {
+    t.mock.method(console, 'error', () => {});
+    assert.deepEqual(await answer(() => { throw conflict('This changed meanwhile.'); }), [409, { error: 'This changed meanwhile.' }]);
+    assert.deepEqual(await answer(async () => { throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8090'), { status: 400 }); }), [500, { error: 'The list could not be loaded' }]);
+    assert.equal(console.error.mock.callCount(), 1, 'only the unexpected error is logged');
+    assert.deepEqual(await answer(() => { throw new Error('late'); }, { sent: true }), [200, null], 'an answer already sent stays');
+  });
+});
+
 describe('pathConfig', () => {
   const { resolveDataDirectory, resolvePocketBaseDirectory, resolveFrontendDirectory } = require('../backend/pathConfig');
 
@@ -159,7 +177,7 @@ describe('logoStorage', () => {
 });
 
 describe('compression', () => {
-  const { pickEncoding, sendCompressedFile, compressedStatic, compressResponses } = require('../backend/compression');
+  const { pickEncoding, sendCompressedFile, compressedStatic, compressResponses, assetCacheControl } = require('../backend/compression');
 
   function fakeRes() {
     const headers = {};
@@ -214,6 +232,14 @@ describe('compression', () => {
     assert.equal(zlib.gunzipSync(again.body).toString(), changed);
     assert.notEqual(again.headers.etag, res.headers.etag);
 
+    // JavaScript modules by their own extension (the PDF viewer's worker) are scripts as well
+    const worker = path.join(dir, 'pdf.worker.min.mjs');
+    fs.writeFileSync(worker, content);
+    const module = fakeRes();
+    assert.equal(sendCompressedFile(req('br'), module, worker), true);
+    assert.equal(module.headers['content-type'], 'application/javascript; charset=utf-8');
+    assert.equal(zlib.brotliDecompressSync(module.body).toString(), content);
+
     assert.equal(sendCompressedFile(req(''), fakeRes(), file), false, 'client without compression');
     assert.equal(sendCompressedFile(req('br'), fakeRes(), path.join(dir, 'small.js')), false, 'tiny file');
     assert.equal(sendCompressedFile(req('br'), fakeRes(), path.join(dir, 'image.png')), false, 'binary type');
@@ -240,6 +266,43 @@ describe('compression', () => {
     assert.equal(run('/../secret.js').passed, true, 'path traversal is not served');
     assert.equal(run('/%2e%2e/secret.js').passed, true, 'encoded traversal is not served');
     assert.equal(run('/%E0%A4%A').passed, true, 'malformed path');
+  });
+
+  test('only the build files named after their content may be kept for a year, everything else is asked for again', (t) => {
+    const IMMUTABLE = 'public, max-age=31536000, immutable';
+    const REVALIDATE = 'public, max-age=0';
+    // What web/vite.config.ts writes to assets/build (hashes may contain - and _)
+    for (const file of ['build/index-Ch43RHov.js', '/build/index-Dnkfmh1-.css', 'build/pdf.worker.min-Dswkl-cV.mjs', 'build/inter-latin-ext-DO1Apj_S.woff2']) {
+      assert.equal(assetCacheControl(file), IMMUTABLE, file);
+    }
+    // The files of public/ keep their names, older images had plain names, the instance's own files change in place:
+    // a name that only looks like a hash outside the folder, or a plain name inside it, is never kept
+    for (const file of ['icon-maskable.png', 'church-logo.svg', 'config.js', 'app.js', 'fonts/inter-latin.woff2', 'build/app.js', 'build/sub/index-Ch43RHov.js', 'other/index-Ch43RHov.js', '']) {
+      assert.equal(assetCacheControl(file), REVALIDATE, file);
+    }
+
+    const dir = tempDir(t, 'agora-static-cache-');
+    fs.mkdirSync(path.join(dir, 'assets', 'build'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'assets', 'build', 'index-Ch43RHov.js'), 'export const answer = 42;\n'.repeat(100));
+    fs.writeFileSync(path.join(dir, 'assets', 'style.css'), 'body { margin: 0; }\n'.repeat(200));
+    const middleware = compressedStatic(path.join(dir, 'assets'), { cacheControl: assetCacheControl });
+    const run = (p, headers = {}) => {
+      const res = fakeRes();
+      middleware({ ...req('br', { headers }), path: p }, res, () => {});
+      return res;
+    };
+    const built = run('/build/index-Ch43RHov.js');
+    assert.equal(built.headers['cache-control'], IMMUTABLE);
+    assert.equal(built.headers['content-encoding'], 'br');
+    assert.equal(run('/build/index-Ch43RHov.js', { 'if-none-match': built.headers.etag }).headers['cache-control'], IMMUTABLE, 'also on a 304');
+    assert.equal(run('/style.css').headers['cache-control'], REVALIDATE);
+    // Without the option everything is asked for again, as before
+    const plain = fakeRes();
+    compressedStatic(path.join(dir, 'assets'))({ ...req('br'), path: '/build/index-Ch43RHov.js' }, plain, () => {});
+    assert.equal(plain.headers['cache-control'], REVALIDATE);
+    const own = fakeRes();
+    assert.equal(sendCompressedFile(req('gzip'), own, path.join(dir, 'assets', 'style.css'), { cacheControl: 'no-cache' }), true);
+    assert.equal(own.headers['cache-control'], 'no-cache');
   });
 
   test('compressResponses gzips large JSON / text bodies only', () => {

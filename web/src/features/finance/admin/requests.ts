@@ -1,20 +1,15 @@
 // Members' requests (a payment, a status change, an expense, a standing order): how they read, and the decision on
 // them. The request dialog (RequestDetailDialog.tsx) and the lists of open requests show them.
 import { createSignal } from 'solid-js';
-import { flushNow } from '../../../app/flush';
-import { db, get, ref, update } from '../../../app/api';
+import { db, errorStatus, get, ref, update } from '../../../app/api';
 import { findPerson, loadData, mutateCollection, mutatePerson, requests, type FinanceRequest } from '../../../app/data';
 import { formatDateFast, t } from '../../../app/i18n';
 import { closeModal, openModal } from '../../../app/modals';
 import { attempt, showToast } from '../../../app/toast';
-import type { IconName } from '../../../ui/icons';
-import { REQUEST_COLORS, REQUEST_TYPES } from '../common';
 import {
   addApprovedExpense, applyApprovedRequest, withoutApprovedExpense, withoutApprovedRequest
-} from '../../../lib/finance.js';
-
-export const requestColor = (req: FinanceRequest) => REQUEST_COLORS[req.type || ''] || 'var(--primary)';
-export const requestIcon = (req: FinanceRequest): IconName => REQUEST_TYPES[req.type || '']?.icon || 'file';
+} from '../../../lib/finance';
+import type { StoredPerson } from '../../../app/data';
 
 /** The open requests, newest first. */
 export const pendingRequests = () => requests().filter(r => r.status === 'pending').sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
@@ -30,18 +25,6 @@ export function requestDateLabel(req: FinanceRequest): string {
     : t('request_on_date', 'on {date}', { date: formatDateFast(date) });
 }
 
-export const USER_REQUEST_STATES: Record<string, [string, string, string]> = {
-  pending: ['#f59e0b', 'req_status_pending', 'Pending'],
-  approved: ['#10b981', 'req_status_approved', 'Approved'],
-  rejected: ['#ef4444', 'req_status_rejected', 'Rejected']
-};
-export const requestState = (req: FinanceRequest) => USER_REQUEST_STATES[req.status || ''] || USER_REQUEST_STATES.pending;
-export const requestStateLabel = (req: FinanceRequest) => {
-  const [, key, fallback] = requestState(req);
-  return t(key, fallback);
-};
-
-
 // --- The request dialog: which request, the reject form, the decision being saved ---
 const [openRequestId, setOpenRequestId] = createSignal<string | null>(null);
 const [rejectFormOpen, setRejectFormOpen] = createSignal(false);
@@ -56,18 +39,16 @@ export function openRequestDetail(reqId: string) {
   setRejectFormOpen(false);
   setRejectReason('');
   setRequestBusy(false);
-  flushNow();
   openModal('request-detail-modal');
 }
 
 export function toggleRejectForm(open: boolean) {
   setRejectFormOpen(open);
-  flushNow();
 }
 
 // Another treasurer (or the same one on another device) may have decided the request since this screen was loaded
 async function requestStillPending(reqId: string) {
-  if ((await get(ref(db, 'requests/' + reqId))).val()?.status === 'pending') return true;
+  if ((await get<FinanceRequest>(ref(db, 'requests/' + reqId))).val()?.status === 'pending') return true;
   await showRequestAlreadyDecided();
   return false;
 }
@@ -87,8 +68,8 @@ export async function approveRequest(reqId = openRequestId()) {
   await attempt(
     async () => {
       if (!(await requestStillPending(reqId))) return;
-      // Bookings carry the request's id (lib/finance.js): approving it again cannot book the money twice
-      let before: { status?: string; statusHistory?: any[] } | null = null;
+      // Bookings carry the request's id (lib/finance.ts): approving it again cannot book the money twice
+      let before: Pick<StoredPerson, 'status' | 'statusHistory'> | null = null;
       if (req.type === 'expense') await mutateCollection('expenses', list => addApprovedExpense(list, req));
       else {
         await mutatePerson(req.personId!, person => {
@@ -98,8 +79,8 @@ export async function approveRequest(reqId = openRequestId()) {
       }
       try {
         await update(ref(db, 'requests/' + reqId), { status: 'approved' });
-      } catch (err: any) {
-        if (err?.status !== 409) throw err;
+      } catch (err) {
+        if (errorStatus(err) !== 409) throw err;
         // Rejected by someone else between the check and now: the booking is taken back
         if (req.type === 'expense') await mutateCollection('expenses', list => withoutApprovedExpense(list, req));
         else await mutatePerson(req.personId!, person => withoutApprovedRequest(person, req, before));
@@ -124,8 +105,8 @@ export async function confirmRejectRequest(reqId = openRequestId()) {
       if (!(await requestStillPending(reqId))) return;
       try {
         await update(ref(db, 'requests/' + reqId), { status: 'rejected', rejectionReason: reason || 'Kein Grund angegeben' });
-      } catch (err: any) {
-        if (err?.status === 409) return showRequestAlreadyDecided();
+      } catch (err) {
+        if (errorStatus(err) === 409) return showRequestAlreadyDecided();
         throw err;
       }
       closeModal('request-detail-modal');

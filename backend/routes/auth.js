@@ -1,25 +1,13 @@
 const express = require('express');
 const { normalizeLanguage, languageFromHeader, BASE_LANGUAGE } = require('../i18n');
 const crypto = require('crypto');
-const {
-  context,
-  setupRateLimit,
-  authRateLimit,
-  pageRateLimit,
-  validateSetupPayload,
-  saveOptionalLogo,
-  setRuntimeConfig,
-  resetToSetupMode,
-  setAuthCookie,
-  clearAuthCookie,
-  verifyToken,
-  applyGroupPermissions,
-  broadcastDataUpdate,
-  configFile,
-  profilesDir,
-  dataDir,
-  newPersonRecord
-} = require('../context');
+const { context, configFile, profilesDir, dataDir } = require('../context');
+const { setupRateLimit, authRateLimit, pageRateLimit } = require('../rateLimits');
+const { validateSetupPayload, saveOptionalLogo } = require('../setup');
+const { setRuntimeConfig, resetToSetupMode } = require('../runtime');
+const { setAuthCookie, clearAuthCookie, verifyToken, withGroupPermissions } = require('../auth');
+const { broadcastDataUpdate } = require('../liveUpdates');
+const { newPersonRecord } = require('../dataPaths');
 const fs = require('fs');
 const { deleteAccountData } = require('../accountDeletion');
 
@@ -40,11 +28,13 @@ const {
   claimUserAccount,
   listPeopleRecords,
   updateOwnPassword,
-  resolveUserPermissions,
   updateSystemState,
   SYSTEM_STATE_LOCK,
-  queueRecordWrite
+  queueRecordWrite,
+  ownerUidOf
 } = require('../pocketbase');
+const { route } = require('./http');
+const { currentDay } = require('../utils/date');
 
 const router = express.Router();
 
@@ -114,7 +104,7 @@ router.post('/api/setup', setupRateLimit, async (req, res) => {
     await updateUserRecord(newConfig, auth.user.id, { admin: true, owner: true, superAdmin: true, pays: true, groups: ownerGroups });
 
     const personKey = auth.user.id;
-    const memberSinceDate = adminUser.memberSince || new Date().toISOString().slice(0, 10);
+    const memberSinceDate = adminUser.memberSince || currentDay();
     const fullName = `${adminUser.firstName} ${adminUser.lastName}`.trim();
     await upsertPeopleRecord(newConfig, personKey, newPersonRecord(personKey, fullName, memberSinceDate));
 
@@ -158,14 +148,7 @@ router.post('/api/auth/login', authRateLimit, async (req, res) => {
 
   try {
     const auth = await loginUser(email, password);
-    let allGroups = [];
-    try {
-      allGroups = await listGroupRecords(context.appConfig);
-    } catch { /* ignore */ }
-    const groupPerms = resolveUserPermissions(auth.user?.groups, allGroups);
-    if (auth.user) {
-      applyGroupPermissions(auth.user, groupPerms);
-    }
+    if (auth.user) await withGroupPermissions(auth.user);
     setAuthCookie(req, res, auth.token);
     res.json(auth);
   } catch (error) {
@@ -179,7 +162,7 @@ function unusedEntriesNamed(people, fullName) {
   return people.filter(p => !p.uid && !p.data?.uid && !(p.isDeleted || p.data?.isDeleted) && String(p.name || '').trim().toLowerCase() === name);
 }
 
-router.post('/api/auth/register', authRateLimit, async (req, res) => {
+router.post('/api/auth/register', authRateLimit, route('The account could not be created.', async (req, res) => {
   if (context.setupMode) {
     return res.status(503).json({ error: 'App is in setup mode. Please complete setup first.' });
   }
@@ -202,79 +185,75 @@ router.post('/api/auth/register', authRateLimit, async (req, res) => {
     return res.status(400).json({ error: 'First and last name are required.' });
   }
 
-  try {
-    // The code is good for one registration: checking it, creating the account and making the next code run as one
-    // step - two people sending the same code at the same moment used to both get in
-    const result = await queueRecordWrite(SYSTEM_STATE_LOCK, async () => {
-      const system = await getStateValue(context.appConfig, 'system', DEFAULT_SYSTEM_STATE);
-      // No code set (or none sent): nobody registers; compared in constant time
-      const validInviteCode = String(system?.inviteCode || '');
-      const sent = Buffer.from(inviteCode);
-      const valid = Buffer.from(validInviteCode);
-      const matches = valid.length > 0 && sent.length === valid.length && crypto.timingSafeEqual(sent, valid);
-      if (!matches) return { status: 403, error: 'Invalid registration code.' };
+  // The code is good for one registration: checking it, creating the account and making the next code run as one
+  // step - two people sending the same code at the same moment used to both get in
+  const result = await queueRecordWrite(SYSTEM_STATE_LOCK, async () => {
+    const system = await getStateValue(context.appConfig, 'system', DEFAULT_SYSTEM_STATE);
+    // No code set (or none sent): nobody registers; compared in constant time
+    const validInviteCode = String(system?.inviteCode || '');
+    const sent = Buffer.from(inviteCode);
+    const valid = Buffer.from(validInviteCode);
+    const matches = valid.length > 0 && sent.length === valid.length && crypto.timingSafeEqual(sent, valid);
+    if (!matches) return { status: 403, error: 'Invalid registration code.' };
 
-      const normFirst = firstName.toLowerCase();
-      const normLast = lastName.toLowerCase();
-      const fullName = `${firstName} ${lastName}`.trim();
+    const normFirst = firstName.toLowerCase();
+    const normLast = lastName.toLowerCase();
+    const fullName = `${firstName} ${lastName}`.trim();
 
-      const existingUsers = await listUserRecords(context.appConfig);
-      const matchingUnclaimedUser = existingUsers.find((u) => {
-        const uFirst = String(u.firstName || '').trim().toLowerCase();
-        const uLast = String(u.lastName || '').trim().toLowerCase();
-        const uName = String(u.name || '').trim().toLowerCase();
-        const isUnclaimed = u.isClaimed === false || isPlaceholderEmail(u.email);
-        if (!isUnclaimed) return false;
-        return (uFirst === normFirst && uLast === normLast) || (uName === `${normFirst} ${normLast}`.trim());
-      });
-
-      let auth;
-      if (matchingUnclaimedUser) {
-        await claimUserAccount(context.appConfig, matchingUnclaimedUser.id, email, password);
-        await updateUserRecord(context.appConfig, matchingUnclaimedUser.id, {
-          firstName,
-          lastName,
-          name: fullName
-        });
-        auth = await loginUser(email, password);
-
-        // The account keeps its own finance entry. Only an account without one gets the entry with its name that no
-        // account uses yet: the entry of a namesake (or a deleted one) must never move over to this account
-        const uid = matchingUnclaimedUser.id;
-        const people = await listPeopleRecords(context.appConfig);
-        const unused = unusedEntriesNamed(people, fullName);
-        if (!people.some(p => p.uid === uid || p.data?.uid === uid) && unused.length === 1) {
-          await upsertPeopleRecord(context.appConfig, unused[0].personKey, { ...(unused[0].data || {}), uid, name: fullName });
-        }
-      } else {
-        auth = await registerUser({ email, password, firstName, lastName, isClaimed: true }, context.appConfig);
-
-        // A member the treasury kept before they had an account (an entry with their name that no account uses) gets
-        // that entry, with its payments and history - a new one beside it was charged from today and the apps showed
-        // it instead. Two such entries are two people: the account gets none, the treasury assigns it ("Unlinked users")
-        const uid = auth.user.id;
-        const unused = unusedEntriesNamed(await listPeopleRecords(context.appConfig), fullName);
-        if (unused.length === 1) {
-          await upsertPeopleRecord(context.appConfig, unused[0].personKey, { ...(unused[0].data || {}), uid, name: fullName });
-        } else if (unused.length === 0) {
-          const today = new Date().toISOString().slice(0, 10);
-          await upsertPeopleRecord(context.appConfig, uid, newPersonRecord(uid, fullName, today));
-        }
-      }
-
-      // The next code, into the settings as they are now (not as they were read at the start)
-      const newCode = String(crypto.randomInt(100000, 1000000));
-      await upsertStateValue(context.appConfig, 'system', { ...(await getStateValue(context.appConfig, 'system', DEFAULT_SYSTEM_STATE)), inviteCode: newCode });
-      return { auth };
+    const existingUsers = await listUserRecords(context.appConfig);
+    const matchingUnclaimedUser = existingUsers.find((u) => {
+      const uFirst = String(u.firstName || '').trim().toLowerCase();
+      const uLast = String(u.lastName || '').trim().toLowerCase();
+      const uName = String(u.name || '').trim().toLowerCase();
+      const isUnclaimed = u.isClaimed === false || isPlaceholderEmail(u.email);
+      if (!isUnclaimed) return false;
+      return (uFirst === normFirst && uLast === normLast) || (uName === `${normFirst} ${normLast}`.trim());
     });
-    if (result.error) return res.status(result.status).json({ error: result.error });
-    broadcastDataUpdate();
-    setAuthCookie(req, res, result.auth.token);
-    res.json(result.auth);
-  } catch (error) {
-    res.status(error.status || 400).json({ error: error.message || 'Registration failed.' });
-  }
-});
+
+    let auth;
+    if (matchingUnclaimedUser) {
+      await claimUserAccount(context.appConfig, matchingUnclaimedUser.id, email, password);
+      await updateUserRecord(context.appConfig, matchingUnclaimedUser.id, {
+        firstName,
+        lastName,
+        name: fullName
+      });
+      auth = await loginUser(email, password);
+
+      // The account keeps its own finance entry. Only an account without one gets the entry with its name that no
+      // account uses yet: the entry of a namesake (or a deleted one) must never move over to this account
+      const uid = matchingUnclaimedUser.id;
+      const people = await listPeopleRecords(context.appConfig);
+      const unused = unusedEntriesNamed(people, fullName);
+      if (!people.some(p => p.uid === uid || p.data?.uid === uid) && unused.length === 1) {
+        await upsertPeopleRecord(context.appConfig, unused[0].personKey, { ...(unused[0].data || {}), uid, name: fullName });
+      }
+    } else {
+      auth = await registerUser({ email, password, firstName, lastName, isClaimed: true }, context.appConfig);
+
+      // A member the treasury kept before they had an account (an entry with their name that no account uses) gets
+      // that entry, with its payments and history - a new one beside it was charged from today and the apps showed
+      // it instead. Two such entries are two people: the account gets none, the treasury assigns it ("Unlinked users")
+      const uid = auth.user.id;
+      const unused = unusedEntriesNamed(await listPeopleRecords(context.appConfig), fullName);
+      if (unused.length === 1) {
+        await upsertPeopleRecord(context.appConfig, unused[0].personKey, { ...(unused[0].data || {}), uid, name: fullName });
+      } else if (unused.length === 0) {
+        const today = currentDay();
+        await upsertPeopleRecord(context.appConfig, uid, newPersonRecord(uid, fullName, today));
+      }
+    }
+
+    // The next code, into the settings as they are now (not as they were read at the start)
+    const newCode = String(crypto.randomInt(100000, 1000000));
+    await upsertStateValue(context.appConfig, 'system', { ...(await getStateValue(context.appConfig, 'system', DEFAULT_SYSTEM_STATE)), inviteCode: newCode });
+    return { auth };
+  });
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  broadcastDataUpdate();
+  setAuthCookie(req, res, result.auth.token);
+  res.json(result.auth);
+}));
 
 // Runs on every page load: the page limiter, not the strict login one (members behind one NAT got locked out)
 router.get('/api/auth/me', pageRateLimit, verifyToken, (req, res) => {
@@ -287,7 +266,7 @@ router.post('/api/auth/logout', pageRateLimit, (req, res) => {
   res.json({ success: true });
 });
 
-router.post('/api/auth/password', authRateLimit, verifyToken, async (req, res) => {
+router.post('/api/auth/password', authRateLimit, verifyToken, route('Failed to update password.', async (req, res) => {
   const oldPassword = String(req.body?.oldPassword || '');
   const password = String(req.body?.password || '');
 
@@ -299,43 +278,33 @@ router.post('/api/auth/password', authRateLimit, verifyToken, async (req, res) =
     return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
   }
 
-  try {
-    await updateOwnPassword(context.appConfig, req.user.rawEmail || req.user.email, req.user.uid, oldPassword, password);
-    clearAuthCookie(req, res);
-    res.json({ success: true, loggedOut: true });
-  } catch (error) {
-    res.status(error.status || 400).json({ error: error.message || 'Failed to update password.' });
-  }
-});
+  await updateOwnPassword(context.appConfig, req.user.rawEmail || req.user.email, req.user.uid, oldPassword, password);
+  clearAuthCookie(req, res);
+  res.json({ success: true, loggedOut: true });
+}));
 
 // Users delete their own account (web UI + app settings, Google Play account deletion policy).
 // The password confirms it; the owner account has to stay (like in the admin deletion).
-router.post('/api/auth/delete-account', authRateLimit, verifyToken, async (req, res) => {
+router.post('/api/auth/delete-account', authRateLimit, verifyToken, route('The account could not be deleted.', async (req, res) => {
   const password = String(req.body?.password || '');
-  const uid = req.user.uid || req.user.id;
+  const uid = req.user.uid;
   if (!password) {
     return res.status(400).json({ error: 'Please confirm the deletion with your password.' });
   }
-  try {
-    const system = await getStateValue(context.appConfig, 'system', DEFAULT_SYSTEM_STATE);
-    const ownerUid = system?.ownerUid || system?.superAdminUid || null;
-    if (uid === ownerUid || req.user.owner === true || req.user.superAdmin === true) {
-      return res.status(400).json({ error: 'The owner account manages this instance and cannot be deleted.' });
-    }
-    try {
-      await loginUser(req.user.rawEmail || req.user.email, password);
-    } catch {
-      return res.status(403).json({ error: 'The password is not correct.' });
-    }
-    const summary = await deleteAccountData(context.appConfig, uid, { profilesDir, dataDir });
-    console.log(`[Account] User ${uid} deleted their account`, summary);
-    clearAuthCookie(req, res);
-    broadcastDataUpdate();
-    res.json({ success: true });
-  } catch (error) {
-    console.error('Failed to delete own account:', error);
-    res.status(500).json({ error: 'The account could not be deleted.' });
+  const ownerUid = await ownerUidOf(context.appConfig);
+  if (uid === ownerUid || req.user.owner === true || req.user.superAdmin === true) {
+    return res.status(400).json({ error: 'The owner account manages this instance and cannot be deleted.' });
   }
-});
+  try {
+    await loginUser(req.user.rawEmail || req.user.email, password);
+  } catch {
+    return res.status(403).json({ error: 'The password is not correct.' });
+  }
+  const summary = await deleteAccountData(context.appConfig, uid, { profilesDir, dataDir });
+  console.log(`[Account] User ${uid} deleted their account`, summary);
+  clearAuthCookie(req, res);
+  broadcastDataUpdate();
+  res.json({ success: true });
+}));
 
 module.exports = router;

@@ -2,13 +2,13 @@
 // permissions. The groups themselves are shared state (app/groups.ts); after a change they and the accounts are loaded
 // again.
 import { createSignal } from 'solid-js';
-import { api, apiJson } from '../../app/api';
+import { apiJson, errorMessage } from '../../app/api';
 import { findLinkedPerson, loadData, people, refreshCurrentUser, replacePersonInMemory, setUsers, users } from '../../app/data';
 import { findGroup, loadSystemGroups } from '../../app/groups';
 import { t } from '../../app/i18n';
 import { currentUser, isSuperAdminUser } from '../../app/session';
 import { attempt, confirmAction, showToast } from '../../app/toast';
-import { flushNow } from '../../app/flush';
+import type { User } from '../../app/types';
 
 // --- Filter and search of the accounts table ---
 const [groupFilter, setGroupFilter] = createSignal<string | null>(null);
@@ -17,10 +17,9 @@ export { groupFilter, accountSearch, setAccountSearch };
 
 export function filterByGroup(groupId: string | null) {
   setGroupFilter(groupId);
-  flushNow();
 }
 
-const rawName = (u: any) => `${u.firstName || ''} ${u.lastName || ''}`;
+const rawName = (u: User) => `${u.firstName || ''} ${u.lastName || ''}`;
 /** The group the table is filtered by (null: all accounts, or a group that is gone). */
 export const activeGroup = () => {
   const id = groupFilter();
@@ -43,8 +42,7 @@ export function shownAccounts() {
 // --- Loading again after a change ---
 async function reloadUsersData() {
   try {
-    const res = await api('/admin/users');
-    if (res.ok) setUsers(await res.json());
+    setUsers(await apiJson<User[]>('/admin/users'));
   } catch (err) {
     console.warn('Failed to reload users:', err);
   }
@@ -57,14 +55,13 @@ export async function refreshGroupsAndUsers(refreshSelf = true) {
   if (refreshSelf) await refreshCurrentUser();
 }
 
-const updateUser = (uid: string, fields: Record<string, unknown>) => setUsers(users().map(u => (u.uid === uid ? { ...u, ...fields } : u)));
+const updateUser = (uid: string, fields: Record<string, unknown>) => setUsers(list => list.map(u => (u.uid === uid ? { ...u, ...fields } : u)));
 
 // --- The settings of one account, saved at once from the table ---
 async function saveUserSetting(uid: string, field: 'member-since' | 'admin' | 'pays', payload: object, applyLocal: () => void, successMsg: string, errorMsg: string, logMsg: string) {
   if (!isSuperAdminUser()) return;
   try {
-    const res = await api(`/admin/users/${uid}/${field}`, 'PUT', payload);
-    if (!res.ok) throw new Error((await res.text()) || t('toast_save_failed', 'Saving failed'));
+    await apiJson(`/admin/users/${uid}/${field}`, 'PUT', payload);
     applyLocal();
     showToast(successMsg);
   } catch (err) {
@@ -128,7 +125,7 @@ export async function deleteUserAccount(uid: string) {
   await attempt(
     async () => {
       await apiJson(`/admin/users/${uid}`, 'DELETE', undefined, t('toast_delete_failed_short', 'Deletion failed'));
-      setUsers(users().filter(u => u.uid !== uid));
+      setUsers(list => list.filter(u => u.uid !== uid));
       showToast(t('toast_user_deleted', 'User deleted successfully'));
     },
     err => err.message || t('admin_user_delete_failed', 'Failed to delete the user')
@@ -136,9 +133,9 @@ export async function deleteUserAccount(uid: string) {
 }
 
 /** Whether [u] is the owner of the instance (no admin switch, no deleting). */
-export const isOwnerAccount = (u: any) => u?.owner === true || u?.superAdmin === true;
+export const isOwnerAccount = (u: User | null | undefined) => u?.owner === true || u?.superAdmin === true;
 /** Whether the account [u] may be deleted from the table: not the owner, not the own one. */
-export const canDeleteAccount = (u: any) => !isOwnerAccount(u) && u?.uid !== currentUser()?.uid;
+export const canDeleteAccount = (u: User) => !isOwnerAccount(u) && u.uid !== currentUser()?.uid;
 
 // --- Groups ---
 // The name typed into the quick "new group" field above the list
@@ -153,7 +150,7 @@ export async function submitQuickAddGroup() {
     setNewGroupName('');
     showToast(t('toast_group_created', 'Group created successfully'), 'success');
     await refreshGroupsAndUsers(false);
-  } catch (err: any) {
-    showToast(err.message || t('admin_group_create_failed', 'Failed to create the group'), 'error');
+  } catch (err) {
+    showToast(errorMessage(err) || t('admin_group_create_failed', 'Failed to create the group'), 'error');
   }
 }

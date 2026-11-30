@@ -12,6 +12,7 @@ import { closeProfileMenu, profileMenuOpen, profileMenuPosition } from '../app/s
 import { fullName } from '../app/util';
 import { RING_FRAME, RING_GRADIENT } from '../ui/Avatar';
 import { Icon, type IconName } from '../ui/Icon';
+import { onMenuKeyDown } from '../ui/keys';
 
 /** The own picture inside the role ring's 2px gap (or the person symbol), filling its button. */
 export function ProfilePicture() {
@@ -44,7 +45,7 @@ function MenuItem(props: { icon: IconName; danger?: boolean; onClick: () => void
       type="button"
       role="menuitem"
       class={[
-        'flex min-h-12 w-full cursor-pointer items-center gap-[calc(var(--profile-pic)/2)] rounded-[20px] border-0 bg-transparent pr-3 pl-[calc(var(--profile-pic)/2-12px)] text-left text-[0.95rem] font-bold',
+        'flex min-h-12 w-full cursor-pointer items-center gap-[calc(var(--profile-pic)/2)] rounded-[20px] border-0 bg-transparent pr-3 pl-[calc(var(--profile-pic)/2-12px)] text-left text-95 font-bold',
         'hover:bg-[rgba(28,25,23,0.07)] active:bg-[rgba(28,25,23,0.07)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
         'dark:hover:bg-white/8 dark:active:bg-white/8',
         props.danger ? 'text-danger' : 'text-text'
@@ -55,25 +56,6 @@ function MenuItem(props: { icon: IconName; danger?: boolean; onClick: () => void
       <span class="min-w-0 truncate">{props.children}</span>
     </button>
   );
-}
-
-// The keys of a menu: the arrows (and Home, End) go from entry to entry; Tab leaves it, back to the profile button
-function onMenuKeyDown(e: KeyboardEvent & { currentTarget: HTMLElement }) {
-  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-  const at = items.indexOf(document.activeElement as HTMLElement);
-  const next =
-    e.key === 'ArrowDown' ? (at + 1) % items.length
-    : e.key === 'ArrowUp' ? (at - 1 + items.length) % items.length
-    : e.key === 'Home' ? 0
-    : e.key === 'End' ? items.length - 1
-    : -1;
-  if (next >= 0 && items.length) {
-    e.preventDefault();
-    items[next].focus();
-  } else if (e.key === 'Tab') {
-    e.preventDefault();
-    closeProfileMenu(true);
-  }
 }
 
 export function ProfileMenu() {
@@ -91,7 +73,8 @@ export function ProfileMenu() {
       />
       <div
         id="profileDropdown"
-        onKeyDown={onMenuKeyDown}
+        // The arrows go from entry to entry; Escape and Tab leave it, back to the profile button
+        onKeyDown={e => onMenuKeyDown(e, () => closeProfileMenu(true))}
         class={[
           'fixed z-[1101] flex w-max max-w-[min(300px,calc(100vw-24px))] min-w-[240px] flex-col rounded-[28px] border border-transparent p-2',
           'bg-[var(--frost-surface)] shadow-[var(--shadow-lg),0_0_0_1px_var(--hairline)] [backdrop-filter:var(--frost)] [--profile-pic:38px] md:[--profile-pic:44px]',
@@ -106,8 +89,8 @@ export function ProfileMenu() {
             </span>
           </span>
           <div class="min-w-0 flex-1 pr-2">
-            <div class="truncate text-[0.95rem] font-extrabold text-text">{fullName(currentUser()) || currentUser()?.name || ''}</div>
-            <div class="mt-px truncate text-[0.8rem] text-text-secondary">{currentUser()?.email || ''}</div>
+            <div class="truncate text-95 font-extrabold text-text">{fullName(currentUser()) || currentUser()?.name || ''}</div>
+            <div class="mt-px truncate text-80 text-text-secondary">{currentUser()?.email || ''}</div>
           </div>
         </div>
         <div class="mt-2 mb-1 h-px bg-border-light" />

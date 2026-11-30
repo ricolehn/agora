@@ -4,7 +4,8 @@
 // t(key, fallback, params) reads the loaded texts reactively: used in JSX, a text follows a change of the language.
 import { createSignal } from 'solid-js';
 import en from '../locales/en.json';
-import { flushNow } from './flush';
+import { readStored, store } from './storage';
+import type { MemberStatus } from './types';
 
 export const SUPPORTED_LANGUAGES = ['en', 'de'] as const;
 export type Lang = (typeof SUPPORTED_LANGUAGES)[number];
@@ -13,13 +14,7 @@ const BASE_LANGUAGE: Lang = 'en';
 // Translations other than English are loaded when chosen (one file each, added by contributors as JSON)
 const translationFiles = import.meta.glob<{ default: Record<string, string> }>(['../locales/*.json', '!../locales/en.json']);
 
-const storedLang = (() => {
-  try {
-    return localStorage.getItem('app_lang') || 'system';
-  } catch {
-    return 'system';
-  }
-})();
+const storedLang = readStored('app_lang') || 'system';
 
 const [translations, setTranslations] = createSignal<Record<string, string>>(en as Record<string, string>);
 const [uiLangSignal, setUiLang] = createSignal<Lang>(BASE_LANGUAGE);
@@ -62,13 +57,8 @@ export async function loadLanguage(lang: string): Promise<void> {
     setTranslations(withTranslation(en as Record<string, string>, own));
     setUiLang(resolved);
     setLangSetting(lang);
-    flushNow();
     document.documentElement.lang = resolved;
-    try {
-      localStorage.setItem('app_lang', lang);
-    } catch {
-      /* private mode */
-    }
+    store('app_lang', lang);
     for (const fn of languageListeners) fn(resolved);
   } catch (e) {
     console.error('Failed to load translation:', e);
@@ -100,18 +90,29 @@ export const languageReady = loadLanguage(storedLang);
 
 // --- Formats follow the UI language ---
 const intlCache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
-export function intlFormatter<T extends typeof Intl.NumberFormat | typeof Intl.DateTimeFormat>(Ctor: T, options: object): InstanceType<T> {
+export function intlFormatter(Ctor: typeof Intl.NumberFormat, options: Intl.NumberFormatOptions): Intl.NumberFormat;
+export function intlFormatter(Ctor: typeof Intl.DateTimeFormat, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat;
+export function intlFormatter(
+  Ctor: typeof Intl.NumberFormat | typeof Intl.DateTimeFormat,
+  options: Intl.NumberFormatOptions | Intl.DateTimeFormatOptions
+): Intl.NumberFormat | Intl.DateTimeFormat {
   const key = Ctor.name + uiLocale() + JSON.stringify(options);
-  if (!intlCache.has(key)) intlCache.set(key, new (Ctor as any)(uiLocale(), options));
-  return intlCache.get(key) as InstanceType<T>;
+  let formatter = intlCache.get(key);
+  if (!formatter) {
+    formatter = Ctor === Intl.NumberFormat ? new Intl.NumberFormat(uiLocale(), options) : new Intl.DateTimeFormat(uiLocale(), options as Intl.DateTimeFormatOptions);
+    intlCache.set(key, formatter);
+  }
+  return formatter;
 }
-const localeFormatter = (Ctor: typeof Intl.NumberFormat | typeof Intl.DateTimeFormat, options: object) => ({
-  format: (value: any) => intlFormatter(Ctor, options).format(value)
+// A formatter of the UI language as it is when a value is formatted (the language can change)
+const numberFormatter = (options: Intl.NumberFormatOptions) => ({ format: (value: number) => intlFormatter(Intl.NumberFormat, options).format(value) });
+const dateTimeFormatterOf = (options: Intl.DateTimeFormatOptions) => ({
+  format: (value: Date | number) => intlFormatter(Intl.DateTimeFormat, options).format(value)
 });
-export const currencyFormatter = localeFormatter(Intl.NumberFormat, { style: 'currency', currency: 'EUR' });
-export const dateFormatter = localeFormatter(Intl.DateTimeFormat, { day: '2-digit', month: '2-digit', year: 'numeric' });
-export const monthYearFormatter = localeFormatter(Intl.DateTimeFormat, { month: 'long', year: 'numeric' });
-export const dateTimeFormatter = localeFormatter(Intl.DateTimeFormat, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+export const currencyFormatter = numberFormatter({ style: 'currency', currency: 'EUR' });
+export const dateFormatter = dateTimeFormatterOf({ day: '2-digit', month: '2-digit', year: 'numeric' });
+export const monthYearFormatter = dateTimeFormatterOf({ month: 'long', year: 'numeric' });
+export const dateTimeFormatter = dateTimeFormatterOf({ day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** An amount with the euro sign where the language puts it ("50,00 €" / "€50.00"). */
 export const euro = (amount: unknown) => {
@@ -127,6 +128,11 @@ export function formatDateFast(dateInput: unknown): string {
   const d = new Date(dateInput as string);
   return Number.isNaN(d.getTime()) ? t('no_date', 'No date') : dateFormatter.format(d);
 }
+
+/** The time of day ("14:05" / "02:05 PM"). */
+export const timeText = (date: Date) => intlFormatter(Intl.DateTimeFormat, { hour: '2-digit', minute: '2-digit' }).format(date);
+/** A day without its year ("3. Nov." / "3 Nov"). */
+export const shortDayText = (date: Date) => intlFormatter(Intl.DateTimeFormat, { day: 'numeric', month: 'short' }).format(date);
 
 const utcDate = (day: string) => new Date(`${day}T00:00:00Z`);
 export const longDayText = (day: string) => intlFormatter(Intl.DateTimeFormat, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(utcDate(day));
@@ -156,7 +162,7 @@ export function translateStatusText(text: unknown): string {
   return String(text);
 }
 
-export type MemberStatus = 'vollverdiener' | 'geringverdiener' | 'keinverdiener' | 'pausiert';
+export type { MemberStatus };
 export function getStatusLabels(withEmoji = false): Record<MemberStatus, string> {
   const labels: Record<MemberStatus, string> = {
     vollverdiener: t('member_status_full', '💼 Full earner'),

@@ -1,4 +1,4 @@
-import { Show, createSignal } from 'solid-js';
+import { Show, createSignal, onFlush } from 'solid-js';
 import { deleteOwnAccount } from '../../../app/auth';
 import { t } from '../../../app/i18n';
 import { isOwnerUser } from '../../../app/session';
@@ -6,7 +6,6 @@ import { Button } from '../../../ui/Button';
 import { Input } from '../../../ui/form';
 import { Icon } from '../../../ui/Icon';
 import { DANGER_ROW, ROW, RowCard, RowChevron, RowIcon, RowText } from '../rows';
-import { flushNow } from '../../../app/flush';
 
 /** Delete account: a danger row that opens its form (a sheet in the Android app). */
 function DeleteAccount() {
@@ -14,9 +13,10 @@ function DeleteAccount() {
   const [password, setPassword] = createSignal('');
   let input!: HTMLInputElement;
   const toggle = () => {
-    setOpen(!open());
-    flushNow();
-    if (open()) input.focus();
+    const opening = !open();
+    setOpen(opening);
+    // The password field takes the cursor once it shows
+    if (opening) onFlush(() => input.focus());
   };
   const remove = async () => {
     if (await deleteOwnAccount(password())) setPassword('');
@@ -34,7 +34,7 @@ function DeleteAccount() {
         />
       </button>
       <div id="delete-account-body" hidden={!open()} class="border-t border-border-light px-4 pt-1 pb-4">
-        <p class="my-3 text-[0.84rem] leading-[1.5] text-text-secondary">
+        <p class="my-3 text-85 leading-[1.5] text-text-secondary">
           {t(
             'delete_account_desc',
             'Deletes your login and your personal data: profile, profile picture, registrations, mentoring conversations, open requests and notifications. Booked payments stay with your organisation for bookkeeping reasons. This cannot be undone.'

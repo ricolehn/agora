@@ -10,11 +10,14 @@ import { Button } from '../../../ui/Button';
 import { Input, Label } from '../../../ui/form';
 import { Icon, type IconName } from '../../../ui/Icon';
 import { Modal } from '../../../ui/Modal';
-import { FeeResetNote, feeResetPaymentHint, rejectionReasonOf, requestAmount, requestTypeLabel } from '../common';
+import {
+  FeeResetNote, feeResetPaymentHint, rejectionReasonOf, requestAmount, requestColor, requestIcon, requestStateColor, requestStateLabel,
+  requestTypeLabel
+} from '../common';
 import { ReceiptList } from './Receipts';
 import {
-  approveRequest, confirmRejectRequest, openRequestId, rejectFormOpen, rejectReason, requestBusy, requestColor, requestDateLabel,
-  requestIcon, requestPersonName, requestState, requestStateLabel, setRejectReason, toggleRejectForm
+  approveRequest, confirmRejectRequest, openRequestId, rejectFormOpen, rejectReason, requestBusy, requestDateLabel, requestPersonName,
+  setRejectReason, toggleRejectForm
 } from './requests';
 
 // The badge in the colour of the request's type (the dialog frame takes classes, so one string per type)
@@ -24,14 +27,14 @@ const BADGE: Record<string, string> = {
   status: 'bg-[#6366f1]/14 text-[#6366f1]',
   standing_order: 'bg-[#06b6d4]/14 text-[#06b6d4]'
 };
-const badgeClass = (req: FinanceRequest | undefined) => ['!size-[42px] !rounded-[13px]', BADGE[req?.type || ''] || 'bg-primary/14 text-primary'].join(' ');
+const badgeClass = (req: FinanceRequest | undefined) => ['size-[42px] rounded-[13px]', BADGE[req?.type || ''] || 'bg-primary/14 text-primary'].join(' ');
 
 /** Own request of a member who does not decide: the state instead of the name, no decision. */
 const ownView = (req: FinanceRequest) => isOwnRequest(req) && !canApproveRequests();
 
 function DetailRow(props: { icon: IconName; label: string; children: JSX.Element }) {
   return (
-    <div class="grid grid-cols-[20px_auto_minmax(0,1fr)] items-start gap-2.5 bg-surface px-3.5 py-[11px] text-[0.92rem] [&+&]:border-t [&+&]:border-border-light">
+    <div class="grid grid-cols-[20px_auto_minmax(0,1fr)] items-start gap-2.5 bg-surface px-3.5 py-[11px] text-92 [&+&]:border-t [&+&]:border-border-light">
       <span class="inline-flex pt-0.5 text-text-secondary">
         <Icon name={props.icon} size={16} />
       </span>
@@ -51,7 +54,7 @@ function RequestBody(props: { req: FinanceRequest }) {
     <div style={{ '--req-color': requestColor(props.req) }}>
       <div class="mb-3.5 flex flex-col items-center gap-1 rounded-[18px] border border-[color-mix(in_srgb,var(--req-color)_22%,transparent)] bg-[color-mix(in_srgb,var(--req-color)_8%,var(--surface-alt))] px-3 pt-[18px] pb-5 text-center">
         <span class="text-[1.9rem] leading-[1.15] font-extrabold tracking-[-0.02em] [overflow-wrap:anywhere] text-text">{requestAmount(props.req)}</span>
-        <span class="text-[0.88rem] font-semibold text-text-secondary">{requestDateLabel(props.req)}</span>
+        <span class="text-88 font-semibold text-text-secondary">{requestDateLabel(props.req)}</span>
       </div>
       <div class="flex flex-col overflow-hidden rounded-[14px] border border-border-light">
         <Show when={!ownView(props.req)}>
@@ -68,13 +71,15 @@ function RequestBody(props: { req: FinanceRequest }) {
           </DetailRow>
         </Show>
         <Show when={props.req.timestamp}>
-          <DetailRow icon="clock" label={t('request_detail_received', 'Received')}>
-            {dateTimeFormatter.format(new Date(props.req.timestamp))}
-          </DetailRow>
+          {timestamp => (
+            <DetailRow icon="clock" label={t('request_detail_received', 'Received')}>
+              {dateTimeFormatter.format(new Date(timestamp()))}
+            </DetailRow>
+          )}
         </Show>
         <Show when={props.req.status !== 'pending' || !canApproveRequests()}>
           <DetailRow icon="check" label={t('request_detail_status', 'Status')}>
-            <span class="font-extrabold" style={{ color: requestState(props.req)[0] }}>
+            <span class="font-extrabold" style={{ color: requestStateColor(props.req) }}>
               {requestStateLabel(props.req)}
             </span>
           </DetailRow>
@@ -95,7 +100,7 @@ function RequestBody(props: { req: FinanceRequest }) {
   );
 }
 
-const DECISION_BTN = 'min-h-[46px] w-full min-w-0 !gap-1.5 !rounded-[13px] !font-bold';
+const DECISION_BTN = 'min-h-[46px] w-full min-w-0 gap-1.5 rounded-[13px] font-bold';
 
 function Decision(props: { req: FinanceRequest }) {
   let reasonInput: HTMLInputElement | undefined;
@@ -119,7 +124,7 @@ function Decision(props: { req: FinanceRequest }) {
       </Show>
       <Show when={rejectFormOpen()}>
         <div class="flex flex-col gap-2.5">
-          <Label for="reqd-reject-reason" class="!mb-0">
+          <Label for="reqd-reject-reason" class="mb-0">
             {t('request_reject_reason_label', 'Reason for rejecting')}
           </Label>
           <Input

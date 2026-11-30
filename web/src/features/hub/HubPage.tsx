@@ -1,6 +1,6 @@
 // Extras, as in the Android app: one permanent navigation entry for further apps of the community. The AI chat leads
 // across the full width with the assistant's sign (for those with the right); the others follow as rows, each with a
-// small 3D motif in a field softly painted in its colours (lib/motifs.js). Tiles rise in one after another; nothing in
+// small 3D motif in a field softly painted in its colours (lib/motifs.ts). Tiles rise in one after another; nothing in
 // a row moves.
 import { For, createMemo } from 'solid-js';
 import { FEATURES } from '../../app/config';
@@ -8,16 +8,13 @@ import { mediaStatus } from '../../app/data';
 import { t } from '../../app/i18n';
 import { activeTab, pushHistoryLevel, switchTab } from '../../app/router';
 import { aiEnabled, canAccessAi } from '../../app/session';
-import { MOTIF_SEEDS, motifSvg, paintedField } from '../../lib/motifs.js';
+import { MOTIF_SEEDS, motifSvg, paintedField, type Motif } from '../../lib/motifs';
 import { Icon } from '../../ui/Icon';
 import { AiSign } from '../ai/AiSign';
 import { openMediaFolder } from '../media/api';
 
-interface HubApp {
+interface HubAppBase {
   key: string;
-  /** The AI chat: across the full width, with its sign and "Start chat". */
-  featured?: boolean;
-  motif?: keyof typeof MOTIF_SEEDS;
   /** The light tone of the app and its deep one (its arrow in light mode, the field in the dark theme). */
   colors: [light: string, deep: string];
   /** A breath of a neighbouring hue in the field. */
@@ -27,6 +24,11 @@ interface HubApp {
   visible?: () => boolean;
   open: () => void;
 }
+/** The AI chat: across the full width, with its sign and "Start chat". */
+type FeaturedApp = HubAppBase & { featured: true };
+/** Another app: its motif in a painted field. */
+type MotifApp = HubAppBase & { featured?: false; motif: Motif };
+type HubApp = FeaturedApp | MotifApp;
 
 const HUB_APPS: HubApp[] = [
   {
@@ -72,15 +74,15 @@ const TEXTS = 'flex min-w-0 flex-1 flex-col gap-[3px]';
 function AppTexts(props: { app: HubApp }) {
   return (
     <>
-      <span class="overflow-hidden text-[1.02rem] font-bold tracking-[-0.015em] text-ellipsis whitespace-nowrap">{t(...props.app.title)}</span>
-      <span class="text-[0.84rem] leading-[1.4] text-text-secondary">{t(...props.app.desc)}</span>
+      <span class="overflow-hidden text-100 font-bold tracking-[-0.015em] text-ellipsis whitespace-nowrap">{t(...props.app.title)}</span>
+      <span class="text-85 leading-[1.4] text-text-secondary">{t(...props.app.desc)}</span>
     </>
   );
 }
 
 /** The AI chat: a breath of sand from the upper right corner that fades out past the middle of the tile, the
  *  assistant's sign - and once more, still and faint, in the corner - and "Start chat" (only the arrow on phones). */
-function FeaturedTile(props: { app: HubApp; index: number }) {
+function FeaturedTile(props: { app: FeaturedApp; index: number }) {
   return (
     <button
       type="button"
@@ -98,20 +100,20 @@ function FeaturedTile(props: { app: HubApp; index: number }) {
       <span class={[TEXTS, 'px-3.5']}>
         <AppTexts app={props.app} />
       </span>
-      <span class="inline-flex shrink-0 items-center gap-0.5 rounded-full text-[0.8rem] font-semibold whitespace-nowrap text-(--app-tone) transition-[transform,background-color] duration-[250ms] ease-app max-[601px]:opacity-75 min-[601px]:bg-[color-mix(in_srgb,var(--app-light)_22%,var(--surface))] min-[601px]:py-[7px] min-[601px]:pr-2.5 min-[601px]:pl-3.5 min-[601px]:group-hover/tile:[transform:translateX(3px)] min-[601px]:group-hover/tile:bg-[color-mix(in_srgb,var(--app-light)_34%,var(--surface))] dark:min-[601px]:bg-[color-mix(in_srgb,var(--app-light)_16%,var(--surface))]">
-        <span class="max-[601px]:hidden">{t('hub_ai_cta', 'Start chat')}</span>
-        <Icon name="chevronRight" size={16} strokeWidth={2.6} class="max-[601px]:size-[18px]" />
+      <span class="inline-flex shrink-0 items-center gap-0.5 rounded-full text-80 font-semibold whitespace-nowrap text-(--app-tone) transition-[transform,background-color] duration-[250ms] ease-app max-phablet:opacity-75 phablet:bg-[color-mix(in_srgb,var(--app-light)_22%,var(--surface))] phablet:py-[7px] phablet:pr-2.5 phablet:pl-3.5 phablet:group-hover/tile:[transform:translateX(3px)] phablet:group-hover/tile:bg-[color-mix(in_srgb,var(--app-light)_34%,var(--surface))] dark:phablet:bg-[color-mix(in_srgb,var(--app-light)_16%,var(--surface))]">
+        <span class="max-phablet:hidden">{t('hub_ai_cta', 'Start chat')}</span>
+        <Icon name="chevronRight" size={16} strokeWidth={2.6} class="max-phablet:size-[18px]" />
       </span>
     </button>
   );
 }
 
 /** Another app: its motif in a painted field, its name and what it offers, an arrow in its colour. */
-function AppTile(props: { app: HubApp; index: number }) {
+function AppTile(props: { app: MotifApp; index: number }) {
   const field = () =>
     paintedField(
       { light: props.app.colors[0], deep: props.app.colors[1], hint: props.app.hint },
-      MOTIF_SEEDS[props.app.motif!] || 0,
+      MOTIF_SEEDS[props.app.motif] || 0,
       motifSvg(props.app.motif),
       'hub-app-field size-[76px] rounded-[15.2px]'
     );
@@ -122,7 +124,7 @@ function AppTile(props: { app: HubApp; index: number }) {
       style={{ '--app-light': props.app.colors[0], '--app-color': props.app.colors[1], '--i': String(props.index) }}
       onClick={() => openHubApp(props.app)}
     >
-      {/* eslint-disable-next-line solid/no-innerhtml -- trusted markup of lib/motifs.js (fixed shapes, the app's own colours) */}
+      {/* eslint-disable-next-line solid/no-innerhtml -- trusted markup of lib/motifs.ts (fixed shapes, the app's own colours) */}
       <span class="contents" innerHTML={field()} />
       <span class={[TEXTS, 'pr-2 pl-3.5']}>
         <AppTexts app={props.app} />
@@ -139,8 +141,8 @@ export function HubPage() {
   return (
     <>
       <div class="mb-5">
-        <h1 class="m-0 text-[1.6rem] font-[750] text-text dark:text-[#e4ded6]">{t('hub_title', 'Extras')}</h1>
-        <p class="mt-1 mb-0 text-[0.92rem] text-text-secondary">{t('hub_subtitle', 'More offers of the community in one place.')}</p>
+        <h1 class="m-0 text-160 font-[750] text-text dark:text-[#e4ded6]">{t('hub_title', 'Extras')}</h1>
+        <p class="mt-1 mb-0 text-92 text-text-secondary">{t('hub_subtitle', 'More offers of the community in one place.')}</p>
       </div>
       <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-3.5">
         <For each={apps()}>

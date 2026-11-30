@@ -1,12 +1,13 @@
 // The e-mail with a member's fee status (sent by the backend's /send-email), from the member's card: the status, paid
 // until, and either "all settled", "standing order active" or the months and the amount overdue.
-import { api } from '../../../app/api';
+import { apiJson } from '../../../app/api';
 import { appName } from '../../../app/config';
 import { findPerson, settings, users } from '../../../app/data';
 import { escapeHtml, euro, getStatusLabels, monthYearFormatter, t, type MemberStatus } from '../../../app/i18n';
 import { canManageFinances } from '../../../app/session';
 import { attempt, showToast } from '../../../app/toast';
-import { calculatePaidUntil } from '../../../lib/finance.js';
+import { calculatePaidUntil } from '../../../lib/finance';
+import { statusMetaOf } from '../common';
 
 export async function sendStatusEmail(personId: string): Promise<void> {
   if (!canManageFinances()) return;
@@ -16,10 +17,10 @@ export async function sendStatusEmail(personId: string): Promise<void> {
   if (!email) return showToast(t('toast_no_email', 'No email address found for this person'), 'error');
 
   const app = appName();
-  const meta = person._statusMeta || { text: '', isOverdue: false, isSoonDue: false };
+  const meta = statusMetaOf(person);
   const status = person._currentStatus || person.status;
   const readableStatus = getStatusLabels(false)[status as MemberStatus] || status;
-  // The server normally sends _paidUntil; without it the same rule is worked out here (lib/finance.js)
+  // The server normally sends _paidUntil; without it the same rule is worked out here (lib/finance.ts)
   const paidUntil: Date | null = person._paidUntil ? new Date(person._paidUntil) : calculatePaidUntil(person, settings());
   const paidUntilLabel = paidUntil ? monthYearFormatter.format(paidUntil) : t('never_paid', 'Never');
   const today = new Date();
@@ -79,15 +80,9 @@ export async function sendStatusEmail(personId: string): Promise<void> {
         </div>`;
   await attempt(
     async () => {
-      const res = await api('/send-email', 'POST', { to: email, subject: t('email_status_subject', 'Your membership fee status - {app}', { app }), text, html });
-      if (res.ok) {
-        showToast(t('toast_email_sent', 'Status email sent'));
-      } else {
-        showToast(t('toast_email_failed', 'Failed to send email'), 'error');
-        console.error('Email API response not ok:', await res.text());
-      }
+      await apiJson('/send-email', 'POST', { to: email, subject: t('email_status_subject', 'Your membership fee status - {app}', { app }), text, html });
+      showToast(t('toast_email_sent', 'Status email sent'));
     },
-    t('toast_email_failed', 'Failed to send email'),
-    { toast: 'error' }
+    t('toast_email_failed', 'Failed to send email')
   );
 }

@@ -1,10 +1,7 @@
-const { feePeriods, feesOfMonth, feesBeforeDay, settledFeeResets, monthIndexOf, memberStartDay, paymentAmount } = require('./feeReset');
+const { feePeriods, feesOfMonth, feesBeforeDay, settledFeeResets, monthIndexOf, memberStartDay } = require('./feeReset');
+const { amountValue } = require('./db/codec');
 const { schedulePeriods, feesInMonth, changedFees } = require('./feeSchedule');
-const { toDateStr } = require('./utils/date');
-
-function getTodayStr() {
-    return new Date(new Date().getTime() - (new Date().getTimezoneOffset() * 60000)).toISOString().split('T')[0];
-}
+const { toDateStr, currentDay } = require('./utils/date');
 
 const AMOUNT_COMPARISON_EPSILON = 0.0001;
 
@@ -66,7 +63,7 @@ function memberStartMonth(person) {
  * joins later - against that credit and the payments from the day on. "member since", the payments and the status
  * history are only read, never changed.
  */
-function feeAccount(person, settings = {}, feeResets = [], today = getTodayStr(), schedule = null) {
+function feeAccount(person, settings = {}, feeResets = [], today = currentDay(), schedule = null) {
     const memberTotal = memberStartMonth(person);
     const account = { year: Math.floor(memberTotal / 12), month: memberTotal % 12, paid: person.totalPaid || 0, feesAt: () => settings, reset: null, carriedOver: 0, writtenOff: 0 };
     const resets = Array.isArray(feeResets) ? feeResets : [];
@@ -81,7 +78,7 @@ function feeAccount(person, settings = {}, feeResets = [], today = getTodayStr()
     const settled = person.isDeleted === true || joined === null ? [] : settledFeeResets(resets, today).filter((day) => day > joined);
     if (!settled.length) return account;
 
-    const payments = (person.payments || []).map((payment) => ({ day: toDateStr(payment?.date), amount: paymentAmount(payment?.amount) }));
+    const payments = (person.payments || []).map((payment) => ({ day: toDateStr(payment?.date), amount: amountValue(payment?.amount) }));
     const paidBetween = (from, before) => payments.reduce((sum, payment) => (
         (from === null || payment.day >= from) && (before === null || payment.day < before) ? sum + payment.amount : sum
     ), 0);
@@ -274,7 +271,7 @@ function isPaymentInCurrentMonth(paymentDate, today) {
 
 function hasStandingOrderPaidThisMonth(person, standingOrder, today) {
     const payments = person.payments || [];
-    const soAmount = Number(String(standingOrder.amount || 0).replace(/\.(?=.*,)/g, '').replace(',', '.'));
+    const soAmount = amountValue(standingOrder.amount);
     const soIdPrefix = standingOrder.id ? `auto_${standingOrder.id}_` : null;
 
     return payments.some((payment) => {
@@ -287,7 +284,7 @@ function hasStandingOrderPaidThisMonth(person, standingOrder, today) {
         }
 
         const isAutoLike = payment.isAuto === true || String(payment.description || '').includes('(Auto)');
-        const amountMatches = Math.abs(Number(String(payment.amount || 0).replace(/\.(?=.*,)/g, '').replace(',', '.')) - soAmount) < AMOUNT_COMPARISON_EPSILON;
+        const amountMatches = Math.abs(amountValue(payment.amount) - soAmount) < AMOUNT_COMPARISON_EPSILON;
         return isAutoLike && amountMatches;
     });
 }
@@ -302,7 +299,7 @@ function getActiveStandingOrders(person, todayStr) {
 }
 
 function calculateAnticipatedStandingOrderPayment(person, today = new Date()) {
-    const todayStr = getTodayStr();
+    const todayStr = currentDay();
     const activeSOs = getActiveStandingOrders(person, todayStr);
     let anticipated = 0;
     const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -322,7 +319,7 @@ function calculateAnticipatedStandingOrderPayment(person, today = new Date()) {
 
         // Grace period only for upcoming (or today) executions in the current month.
         if (dueDate >= todayStart) {
-            anticipated += Number(String(so.amount || 0).replace(/\.(?=.*,)/g, '').replace(',', '.'));
+            anticipated += amountValue(so.amount);
         }
     }
 
@@ -374,7 +371,7 @@ function prepareStatusHistory(person) {
 function preprocessPersonServerSide(person, settings, feeResets = [], schedule = null) {
     prepareStatusHistory(person);
 
-    const account = feeAccount(person, settings, feeResets, getTodayStr(), schedule);
+    const account = feeAccount(person, settings, feeResets, currentDay(), schedule);
     const { paidUntil, remainingCredit } = calculatePaymentStatus(person, settings, account);
     // Served in whole cents: added up as they are, amounts like 49.99 leave a balance of a fraction of a cent, which
     // an app would show as "-0.00"
@@ -451,7 +448,7 @@ function payingMembers(people) {
         const person = {
             ...record,
             payments,
-            totalPaid: payments.reduce((sum, payment) => sum + paymentAmount(payment?.amount), 0),
+            totalPaid: payments.reduce((sum, payment) => sum + amountValue(payment?.amount), 0),
             statusHistory: (record.statusHistory || []).map((entry) => ({ ...entry }))
         };
         prepareStatusHistory(person);

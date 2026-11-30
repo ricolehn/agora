@@ -1,30 +1,18 @@
-// Pieces the member finance page and the finance dialogs share: texts with a bold value, the amount field with the
-// euro sign, the switch row, the receipt drop zone with the chosen files, required fields and the dialog badges (what
-// the treasury's views show too - the texts of a request, the amber note of a fresh start - is in ../common.tsx).
+// Pieces the finance dialogs share: the amount field with the euro sign, the receipt drop zone with the chosen files,
+// required fields and the note below a field (what the treasury's views show too - the texts of a
+// request, the amber note of a fresh start - is in ../common.tsx).
 import type { JSX } from '@solidjs/web';
 import { For, Show, createSignal, onSettled } from 'solid-js';
 import { t } from '../../../app/i18n';
 import { Button } from '../../../ui/Button';
 import { Icon } from '../../../ui/Icon';
-import { Input, Switch } from '../../../ui/form';
-
-/** A translated text whose {name} is shown in bold ("{amount} a month", "Fresh start on {date}"). */
-export function BoldParam(props: { text: string; name: string; value: string }) {
-  const parts = () => props.text.split(`{${props.name}}`);
-  return (
-    <>
-      {parts()[0]}
-      <strong>{props.value}</strong>
-      {parts().slice(1).join(props.value)}
-    </>
-  );
-}
+import { Input } from '../../../ui/form';
 
 /** The amount field with the euro sign in front (.hero-amount-wrapper): typed as text, read with parseAmount. */
 export function AmountInput(props: { id: string; value: string; onInput: (value: string) => void; invalid?: boolean }) {
   return (
     <div class="relative flex items-center">
-      <span class="pointer-events-none absolute left-3 text-[1.1rem] leading-none font-bold text-primary">€</span>
+      <span class="pointer-events-none absolute left-3 text-110 leading-none font-bold text-primary">€</span>
       <Input
         id={props.id}
         type="text"
@@ -33,21 +21,9 @@ export function AmountInput(props: { id: string; value: string; onInput: (value:
         value={props.value}
         invalid={props.invalid}
         // Bigger and bold, room for the sign; it keeps the surface even with the error frame (as before)
-        class="!h-[38px] !bg-surface !pl-7 !text-[1.15rem] font-bold tracking-[-0.01em]"
+        class="h-[38px] bg-surface pl-7 text-115 font-bold tracking-[-0.01em]"
         onInput={e => props.onInput(e.currentTarget.value)}
       />
-    </div>
-  );
-}
-
-/** A switch with its label beside it (.modal-switch-row). */
-export function SwitchRow(props: { id: string; checked: boolean; onChange: (checked: boolean) => void; label: string }) {
-  return (
-    <div class="flex items-center gap-2 py-0.5">
-      <Switch id={props.id} size="sm" checked={props.checked} onChange={props.onChange} />
-      <label for={props.id} class="m-0 cursor-pointer text-[0.85rem] font-semibold text-text">
-        {props.label}
-      </label>
     </div>
   );
 }
@@ -98,9 +74,9 @@ export function createPendingFiles() {
 export function ReceiptDropzone(props: { id: string; onChange: (input: HTMLInputElement) => void }) {
   return (
     <div class="relative cursor-pointer rounded-[10px] border-[1.5px] border-dashed border-border bg-surface px-3 py-2 text-center transition-[transform,opacity,box-shadow,background-color,border-color,color] duration-200 hover:border-primary hover:bg-brand/4">
-      <div class="mb-px text-[1.05rem] text-text-secondary">📁</div>
-      <div class="text-[0.78rem] font-semibold text-text">{t('modal_expense_receipt_text', 'Select a receipt or drag it here')}</div>
-      <div class="mt-px text-[0.68rem] text-text-secondary">JPG, PNG, HEIC, PDF</div>
+      <div class="mb-px text-105 text-text-secondary">📁</div>
+      <div class="text-78 font-semibold text-text">{t('modal_expense_receipt_text', 'Select a receipt or drag it here')}</div>
+      <div class="mt-px text-66 text-text-secondary">JPG, PNG, HEIC, PDF</div>
       <input
         type="file"
         id={props.id}
@@ -131,10 +107,10 @@ export function PendingFileList(props: { files: PendingFile[]; onRemove: (index:
               >
                 {url => <img src={url()} alt={t('receipt', 'Receipt')} class="size-10 rounded-lg border border-border object-cover" />}
               </Show>
-              <span class="truncate text-[0.85rem] font-semibold text-text">{entry.file.name}</span>
+              <span class="truncate text-85 font-semibold text-text">{entry.file.name}</span>
             </div>
             <div class="flex gap-1.5">
-              <Button variant="danger" size="small" class="!rounded-lg !p-1.5" title={t('btn_remove', 'Remove')} onClick={() => props.onRemove(index())}>
+              <Button variant="danger" size="small" class="rounded-lg p-1.5" title={t('btn_remove', 'Remove')} onClick={() => props.onRemove(index())}>
                 <Icon name="trash" />
               </Button>
             </div>
@@ -165,7 +141,7 @@ export function createRequired<K extends string>() {
 
 /** The text below a field (the status dialogs' note, the end of a standing order). */
 export function FieldNote(props: { class?: string; children?: JSX.Element }) {
-  return <div class={['text-[0.75rem] leading-[1.35] text-text-secondary', props.class]}>{props.children}</div>;
+  return <div class={['text-75 leading-[1.35] text-text-secondary', props.class]}>{props.children}</div>;
 }
 
 export const newId = () => Date.now().toString();

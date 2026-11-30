@@ -19,7 +19,7 @@ jobs:
   test:
     name: Test suite
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -64,6 +64,28 @@ jobs:
         env:
           REQUIRE_POCKETBASE: '1'
         run: npm test
+
+      # The built web app in Chromium, against the real server (tests/browser)
+      - name: Install the browser for the browser tests
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the browser tests
+        working-directory: web
+        env:
+          REQUIRE_POCKETBASE: '1'
+          REQUIRE_BROWSER: '1'
+        run: npm run test:browser
+
+      # Once more against a development build: Solid's own checks report what they find ([STRICT_READ_UNTRACKED] and
+      # the like), and the browser tests fail on every report
+      - name: Run the browser tests against a development build
+        working-directory: web
+        env:
+          REQUIRE_POCKETBASE: '1'
+          REQUIRE_BROWSER: '1'
+          AGORA_WEB_BUILD: web/dist-dev
+        run: npm run build:dev && npm run test:browser
 
   docker:
     name: Docker image builds

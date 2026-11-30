@@ -4,78 +4,59 @@
 //
 // loadData() loads everything after signing in and on a live update of 'all'. Features add their own loads through
 // onDataLoadStart (in parallel, e.g. events, conversations) and onDataLoaded (after the finance data).
-import { createSignal } from 'solid-js';
-import {
-  apiGet, apiJson, child, db, equalTo, get, orderByChild, query, ref, runTransaction, set, update, isPreviousServer, auth,
-  fetchWithTimeout, API
-} from './api';
+import { createSignal, onFlush } from 'solid-js';
+import { apiGet, apiJson, child, db, equalTo, get, orderByChild, query, ref, runTransaction, set, update, isPreviousServer } from './api';
 import { t } from './i18n';
 import { setReloadAll } from './live';
-import { createMutateCollection } from '../lib/collections.js';
+import { createMutateCollection } from '../lib/collections';
 import { loadPictureVersions } from './pictures';
 import { activeTab, applyInitialRoute, isRouteReady, switchTab, takePendingAiRoute } from './router';
 import {
-  canAccessAi, canManageFinances, canManageRegistrationCode, canViewFinances, currentUid, currentUser, isAuthenticated,
-  isOwnerUser, isSuperAdminUser, patchCurrentUser, setAiEnabled
+  canAccessAi, canManageFinances, canManageRegistrationCode, canViewFinances, currentUid, currentUser, isAuthenticated, isOwnerUser,
+  isSuperAdminUser, patchCurrentUser, setAiEnabled
 } from './session';
 import { hideLoading, showLoading } from './shell';
 import { showToast } from './toast';
-import { compressImage, convertHeic, fullName, getTodayStr, parseUtcDate, safeList, toFormData } from './util';
-import { flushNow } from './flush';
+import { fullName, getTodayStr, safeList } from './util';
+import type {
+  FeePlan, FeeReset, FeeResetLogEntry, FeeSettings, FinanceRequest, MediaStatus, Payment, Person, PersonRecord, SessionAnswer, StatusEntry,
+  User
+} from './types';
+import { checkAndExecuteStandingOrders } from './standingOrders';
 
-export type Person = {
-  id: string;
-  uid?: string;
-  name?: string;
-  status?: string;
-  memberSince?: string;
-  originalMemberSince?: string;
-  payments: any[];
-  totalPaid: number;
-  statusHistory: any[];
-  standingOrders?: any[];
-  isDeleted?: boolean;
-  data?: any;
-  [key: string]: any;
-};
-export type FinanceRequest = { id: string; type?: string; status?: string; userId?: string; personId?: string; [key: string]: any };
-export type FeeSettings = { vollverdiener: number; geringverdiener: number; keinverdiener: number; pausiert: number; reportStartDate: string | null; [key: string]: any };
+export type { FeeSettings, FinanceRequest, Person };
 
 const [people, setPeopleSignal] = createSignal<Person[]>([]);
 const [requests, setRequestsSignal] = createSignal<FinanceRequest[]>([]);
-const [users, setUsersSignal] = createSignal<any[]>([]);
+const [users, setUsersSignal] = createSignal<User[]>([]);
 const [settings, setSettingsSignal] = createSignal<FeeSettings>({ vollverdiener: 50, geringverdiener: 25, keinverdiener: 10, pausiert: 0, reportStartDate: null });
 // The days all fee accounts were started afresh, for those who see the finances or run the instance; members get the
 // day their own account counts from with their record (_feeReset)
-const [feeResets, setFeeResets] = createSignal<any[]>([]);
-const [feeResetLog, setFeeResetLog] = createSignal<any[]>([]);
+const [feeResets, setFeeResets] = createSignal<FeeReset[]>([]);
+const [feeResetLog, setFeeResetLog] = createSignal<FeeResetLogEntry[]>([]);
 // The monthly fees over time: what a month costs now, the change still to come and all of them (GET /api/fees)
-const [feePlan, setFeePlanSignal] = createSignal<any | null>(null);
+const [feePlan, setFeePlanSignal] = createSignal<FeePlan | null>(null);
 const [inviteCode, setInviteCodeSignal] = createSignal('');
-const [mediaStatus, setMediaStatus] = createSignal<{ enabled: boolean; canManage: boolean; hasAccess: boolean; [key: string]: any }>({ enabled: false, canManage: false, hasAccess: false });
+const [mediaStatus, setMediaStatus] = createSignal<MediaStatus>({ enabled: false, canManage: false, hasAccess: false });
 // The data has been loaded once since signing in (views show their empty states only after that)
 const [dataLoaded, setDataLoaded] = createSignal(false);
 
 export { people, requests, users, settings, feeResets, feeResetLog, feePlan, inviteCode, mediaStatus, dataLoaded };
 
-/** Writers apply at once (flush): imperative code may read the new value right after. */
-const applied = <T,>(setter: (value: T) => unknown) => (value: T) => {
-  setter(value);
-  flushNow();
-};
-export const setPeople = applied<Person[]>(list => setPeopleSignal(list.map(preprocessPerson)));
-export const setRequests = applied<FinanceRequest[]>(setRequestsSignal);
-export const setUsers = applied<any[]>(setUsersSignal);
-export const setSettings = applied<FeeSettings>(setSettingsSignal);
-export const setInviteCode = applied<string>(setInviteCodeSignal);
-export function applyFeePlan(data: any) {
+// Like every signal write, a change shows with Solid's next update (the same microtask): code that goes on with the
+// new data uses what it wrote, not a read right after. A change of a list goes through the list it changes (setUsers(list
+// => ...)): two changes in one go both stay.
+export const setPeople = (list: PersonRecord[]) => setPeopleSignal(list.map(preprocessPerson));
+export const setRequests = setRequestsSignal;
+export const setUsers = setUsersSignal;
+export const setSettings = setSettingsSignal;
+export const setInviteCode = setInviteCodeSignal;
+export function applyFeePlan(data: FeePlan | null) {
   if (data && Array.isArray(data.entries)) setFeePlanSignal(data);
-  flushNow();
 }
-export function applyFeeResets(data: any) {
+export function applyFeeResets(data: { resets?: FeeReset[]; log?: FeeResetLogEntry[] } | null) {
   setFeeResets(safeList(data?.resets));
   setFeeResetLog(safeList(data?.log));
-  flushNow();
 }
 
 // --- People ---
@@ -83,109 +64,58 @@ export function applyFeeResets(data: any) {
 export const sumAmounts = (list: ReadonlyArray<{ amount?: unknown }>) => list.reduce((sum, entry) => sum + parseFloat(String(entry.amount || 0)), 0);
 
 /** A record as the views expect it: lists are lists, totals and the sorted status history are there. */
-export function preprocessPerson(person: any): Person {
+export function preprocessPerson(person: PersonRecord): Person {
   const memberSince = person.memberSince || getTodayStr();
-  const payments = safeList(person.payments);
+  const payments = safeList<Payment>(person.payments);
   return {
     ...person,
     memberSince,
     originalMemberSince: person.originalMemberSince || memberSince,
     payments,
     totalPaid: sumAmounts(payments),
-    statusHistory: [...safeList<any>(person.statusHistory)].sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
+    statusHistory: [...safeList<StatusEntry>(person.statusHistory)].sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
   };
 }
 
-export const findLinkedPerson = (uid: string | undefined) => people().find(p => p.uid === uid || (p.data && p.data.uid === uid));
+/** The finance record of the account [uid] (in [list]: the one a load is about to show). */
+export const findLinkedPerson = (uid: string | undefined, list: Person[] = people()) => list.find(p => p.uid === uid || (p.data && p.data.uid === uid));
 export const findPerson = (id: unknown) => people().find(p => String(p.id) === String(id));
 
-/** The own request: by author, or by the own person record (decisions used to overwrite userId with the treasurer's id). */
-export function isOwnRequest(req: FinanceRequest | null | undefined): boolean {
+/** The own request: by author, or by the own person record (decisions used to overwrite userId with the treasurer's
+ *  id) - of the records in [list] (the ones a load is about to show). */
+export function isOwnRequest(req: FinanceRequest | null | undefined, list: readonly Pick<Person, 'id' | 'uid'>[] = people()): boolean {
   const uid = currentUid();
   if (!currentUser() || !req) return false;
   if (req.userId === uid) return true;
-  return people().some(p => p.uid === uid && String(p.id) === String(req.personId));
-}
-
-/**
- * Books all standing-order payments that fell due up to today (weekend dates move to Monday) and drops expired
- * orders. Returns the updated person or null when nothing changed.
- */
-export function checkAndExecuteStandingOrders(person: any): any | null {
-  if (!Array.isArray(person.standingOrders) || person.standingOrders.length === 0) return null;
-  const payments = [...safeList<any>(person.payments)];
-  const existingIds = new Set(payments.map(p => p.id));
-  const now = new Date();
-  const limit = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
-  const isoDay = (d: Date) => d.toISOString().split('T')[0];
-  const nextMonth = (date: Date, day: number) => {
-    const next = new Date(date);
-    next.setUTCDate(1);
-    next.setUTCMonth(next.getUTCMonth() + 1);
-    next.setUTCDate(Math.min(day, new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate()));
-    return next;
-  };
-  let modified = false;
-  const remaining: any[] = [];
-  for (const so of person.standingOrders) {
-    const order = { ...so };
-    const day = parseUtcDate(order.startDate).getUTCDate();
-    let lastAuto: Date | null = order.lastAutoPayment ? parseUtcDate(order.lastAutoPayment) : null;
-    const endDate = order.endDate ? parseUtcDate(order.endDate) : null;
-    endDate?.setUTCHours(23, 59, 59, 999);
-    let due = lastAuto ? nextMonth(lastAuto, day) : parseUtcDate(order.startDate);
-    let booked = false;
-    for (let safety = 0; safety < 1200 && !(endDate && due > endDate); safety++) {
-      const execution = new Date(due);
-      const weekday = execution.getUTCDay();
-      if (weekday === 6 || weekday === 0) execution.setUTCDate(execution.getUTCDate() + (weekday === 6 ? 2 : 1));
-      if (execution > limit) break;
-      const id = `auto_${order.id}_${isoDay(due)}`;
-      if (!existingIds.has(id)) {
-        payments.push({ id, amount: parseFloat(order.amount), date: isoDay(execution), description: (order.note || 'Dauerauftrag') + ' (Auto)', isAuto: true });
-        existingIds.add(id);
-        booked = true;
-      }
-      lastAuto = new Date(due);
-      due = nextMonth(due, day);
-    }
-    if (booked && lastAuto) order.lastAutoPayment = isoDay(lastAuto);
-    if (endDate && endDate < limit) {
-      modified = true;
-    } else {
-      remaining.push(order);
-      modified ||= booked;
-    }
-  }
-  return modified ? { ...person, payments, standingOrders: remaining } : null;
+  return list.some(p => p.uid === uid && String(p.id) === String(req.personId));
 }
 
 /** Puts a record the server returned in place of the shown one (or removes it when it was deleted). */
-export function replacePersonInMemory(record: any) {
+export function replacePersonInMemory(record: PersonRecord) {
   const person = preprocessPerson(record);
-  const list = people();
-  const idx = list.findIndex(p => String(p.id) === String(person.id));
-  let next: Person[];
-  if (idx >= 0 && person.isDeleted) next = list.filter((_, i) => i !== idx);
-  else if (idx >= 0) next = list.map((p, i) => (i === idx ? person : p));
-  else if (!person.isDeleted) next = [...list, person];
-  else return;
-  setPeopleSignal(next);
-  flushNow();
+  setPeopleSignal(list => {
+    const idx = list.findIndex(p => String(p.id) === String(person.id));
+    if (idx >= 0 && person.isDeleted) return list.filter((_, i) => i !== idx);
+    if (idx >= 0) return list.map((p, i) => (i === idx ? person : p));
+    return person.isDeleted ? list : [...list, person];
+  });
 }
+
+/** A fee account as stored, its lists as lists: what a change on the latest server copy works on. */
+export type StoredPerson = Omit<PersonRecord, 'payments' | 'statusHistory'> & { payments: Payment[]; statusHistory: StatusEntry[] };
 
 /** Changes a record on the latest server copy (a transaction): writing this screen's copy could drop a payment
  *  someone else booked in the meantime. Resolves to the saved record. */
-export async function mutatePerson(personId: string, mutator: (current: any) => any): Promise<any> {
-  const result = await runTransaction(ref(db, 'people/' + personId), current =>
-    current ? mutator({ ...current, payments: safeList(current.payments), statusHistory: safeList(current.statusHistory) }) : current
+export async function mutatePerson(personId: string, mutator: (current: StoredPerson) => StoredPerson): Promise<PersonRecord | null> {
+  const result = await runTransaction<PersonRecord>(ref(db, 'people/' + personId), current =>
+    current ? mutator({ ...current, payments: safeList<Payment>(current.payments), statusHistory: safeList<StatusEntry>(current.statusHistory) }) : current
   );
   const updated = result.snapshot.val();
   if (updated) replacePersonInMemory(updated);
   return updated;
 }
 
-/** Donations & expenses are stored as whole lists: see lib/collections.js (also while the previous server version
+/** Donations & expenses are stored as whole lists: see lib/collections.ts (also while the previous server version
  *  serves the instance during a waiting database upgrade). */
 export const mutateCollection = createMutateCollection({ db, ref, runTransaction, apiGet, set, isPreviousServer });
 
@@ -196,56 +126,13 @@ export function replaceById<T extends { id?: unknown }>(list: T[], id: unknown, 
   return list.map((entry, i) => (i === idx ? { ...entry, ...fields } : entry));
 }
 
-// --- Receipts ---
-/** Uploads a receipt (HEIC converted, large images recompressed) and resolves to the stored file name. */
-export async function uploadReceipt(file: File, transactionName: string, transactionDate: string): Promise<string> {
-  if (!auth.currentUser) throw new Error('Not authenticated');
-  const token = await auth.currentUser.getIdToken();
-  let uploadFile = (await convertHeic(file, 0.8)) as File;
-  const compressible = uploadFile.type.startsWith('image/') && uploadFile.type !== 'image/gif' && uploadFile.type !== 'image/svg+xml';
-  if (compressible && uploadFile.size >= 500 * 1024) {
-    try {
-      uploadFile = await compressImage(uploadFile, uploadFile.size > 2 * 1024 * 1024 ? 0.65 : 0.75);
-    } catch (e) {
-      console.error('Compression failed:', e);
-    }
-  }
-  const res = await fetchWithTimeout(`${API}/upload`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: toFormData({ name: transactionName, date: transactionDate, receipt: uploadFile })
-  });
-  if (!res.ok) throw new Error('Upload failed: ' + res.statusText);
-  return (await res.json()).filename;
-}
-
-/** Uploads several receipts; resolves to the JSON list of their file names (as records store them). */
-export async function uploadAll(files: File[], name: string, date: string): Promise<string> {
-  const filenames: string[] = [];
-  for (const file of files) filenames.push(await uploadReceipt(file, name, date));
-  return JSON.stringify(filenames);
-}
-
-/** A receipt as an object URL (HEIC shown as JPEG). The caller revokes it when it is no longer shown. */
-export async function fetchReceiptImage(filename: string): Promise<string> {
-  if (!auth.currentUser) throw new Error('Not authenticated');
-  const token = await auth.currentUser.getIdToken();
-  const res = await fetchWithTimeout(`${API}/receipts/${encodeURIComponent(filename)}`, { headers: { Authorization: `Bearer ${token}` } });
-  if (!res.ok) throw new Error('Fetch failed: ' + res.statusText);
-  return URL.createObjectURL((await convertHeic(await res.blob(), 0.8, filename)) as Blob);
-}
-
 // --- Media status (the Extras hub shows the library only with access) ---
 export async function loadMediaStatus() {
   if (!currentUser()) return;
-  try {
-    setMediaStatus(await apiJson('/media/status'));
-  } catch {
-    setMediaStatus({ enabled: false, canManage: false, hasAccess: false });
-  }
-  flushNow();
+  const status = await apiJson<MediaStatus>('/media/status').catch((): MediaStatus => ({ enabled: false, canManage: false, hasAccess: false }));
+  setMediaStatus(status);
   // No (more) access to the base folder: the library is closed, back to Extras
-  if (!mediaStatus().hasAccess && activeTab() === 'media') switchTab('hub');
+  if (!status.hasAccess && activeTab() === 'media') switchTab('hub');
 }
 
 // --- Loading ---
@@ -268,7 +155,7 @@ export function onDataLoaded(fn: (ctx: LoadContext) => void | Promise<void>) {
 
 export async function refreshCurrentUser() {
   try {
-    const data = await apiJson('/auth/me');
+    const data = await apiJson<SessionAnswer>('/auth/me');
     if (data?.user) patchCurrentUser(data.user);
   } catch (err) {
     console.warn('Could not refresh current user info:', err);
@@ -281,16 +168,16 @@ async function loadMemberData() {
   const user = currentUser()!;
   const peopleRef = ref(db, 'people');
   const byField = (field: string, value: unknown) =>
-    get(query(peopleRef, orderByChild(field), equalTo(value))).then(snap => (snap.exists() ? snap.val() : {}));
+    get<Record<string, PersonRecord>>(query(peopleRef, orderByChild(field), equalTo(value))).then(snap => snap.val() ?? {});
   // Independent requests run side by side (each round trip costs on mobile data)
   const [sData, ownPeople, rSnap] = await Promise.all([
-    apiGet('settings').catch(err => (console.warn('Could not fetch settings:', err), null)),
+    apiGet<FeeSettings>('settings').catch(err => (console.warn('Could not fetch settings:', err), null)),
     byField('uid', uid).catch(err => (console.warn('Could not load people:', err), {})),
     // The server only returns the own requests; no userId filter here (decided requests used to carry the treasurer's id)
-    get(ref(db, 'requests')).catch(err => (console.warn('Could not get requests:', err), null))
+    get<FinanceRequest[] | Record<string, FinanceRequest>>(ref(db, 'requests')).catch(err => (console.warn('Could not get requests:', err), null))
   ]);
   if (sData) setSettings(sData);
-  let peopleList: any[] = [];
+  let peopleList: PersonRecord[] = [];
   try {
     peopleList = safeList(ownPeople);
     // Members created before their account existed: link the person record with the same name once - only the
@@ -308,31 +195,35 @@ async function loadMemberData() {
   } catch (err) {
     console.warn('Could not load people:', err);
   }
-  setPeople(peopleList.filter(p => !p.isDeleted));
-  setRequests((rSnap?.exists() ? safeList<FinanceRequest>(rSnap.val()) : []).filter(isOwnRequest));
+  const shown = peopleList.filter(p => !p.isDeleted);
+  setPeople(shown);
+  setRequests((rSnap?.exists() ? safeList<FinanceRequest>(rSnap.val()) : []).filter(req => isOwnRequest(req, shown)));
   applyFeeResets(null);
 }
 
 async function loadAdminData() {
   const withFinances = canViewFinances();
   const [pData, sData, rData, uData, resetData, feeData] = await Promise.all([
-    apiGet('people').catch(() => null),
-    apiGet('settings').catch(() => null),
-    withFinances ? apiGet('requests').catch(() => null) : null,
-    apiGet('users').catch(() => null),
-    apiJson('/fee-reset').catch(() => null),
-    apiJson('/fees').catch(() => null)
+    apiGet<Record<string, PersonRecord>>('people').catch(() => null),
+    apiGet<FeeSettings>('settings').catch(() => null),
+    withFinances ? apiGet<Record<string, FinanceRequest>>('requests').catch(() => null) : null,
+    apiGet<Record<string, Omit<User, 'uid'>>>('users').catch(() => null),
+    apiJson<{ resets?: FeeReset[]; log?: FeeResetLogEntry[] }>('/fee-reset').catch(() => null),
+    apiJson<FeePlan>('/fees').catch(() => null)
   ]);
-  setPeople(safeList<any>(pData).filter(p => !p.isDeleted));
+  const shown = safeList<PersonRecord>(pData)
+    .filter(p => !p.isDeleted)
+    .map(preprocessPerson);
+  setPeopleSignal(shown);
   setRequests(safeList(rData));
   if (sData) setSettings(sData);
   // A failed request keeps what is shown (like the settings)
   if (resetData) applyFeeResets(resetData);
   applyFeePlan(feeData);
   setUsers(
-    Object.entries(uData || {}).map(([uid, data]: [string, any]) => {
+    Object.entries(uData || {}).map(([uid, data]) => {
       if (!withFinances) return { ...data, uid };
-      const linked = findLinkedPerson(uid);
+      const linked = findLinkedPerson(uid, shown);
       return {
         ...data,
         uid,
@@ -365,12 +256,12 @@ export async function loadData(silent = false, { freshUser = false } = {}) {
     }
 
     if (canAccessAi()) {
-      apiJson('/admin/ai-status')
+      apiJson<{ enabled?: boolean }>('/admin/ai-status')
         .then(data => {
           setAiEnabled(!!data.enabled);
-          flushNow();
-          // Opened at /ai (a reload in the chat): the chat once the status says it is on
-          if (takePendingAiRoute() && data.enabled && activeTab() === 'hub') switchTab('ai-chat');
+          // Opened at /ai (a reload in the chat): the chat once the status says it is on - after the update that
+          // applies it (the chat's guard reads it)
+          if (takePendingAiRoute() && data.enabled) onFlush(() => activeTab() === 'hub' && switchTab('ai-chat'));
         })
         .catch(() => takePendingAiRoute());
     }
@@ -412,7 +303,6 @@ export function clearData() {
   setUsersSignal([]);
   setInviteCodeSignal('');
   setDataLoaded(false);
-  flushNow();
 }
 
 // The owner has the books too (isOwnerUser) - re-exported for views that decide on requests

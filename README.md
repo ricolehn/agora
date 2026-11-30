@@ -67,7 +67,7 @@ docker run -d \
 
 ### Optional: Frontend Volume Mapping
 
-The frontend files are bundled directly in `/app/html` inside the container: the production build of the web app in `web/` (its scripts and styles carry a hash of their content in the name, e.g. `assets/index-B1x2y3z4.js`, so the names change with every version). If you want the files on the host, you can optionally map this path as well:
+The frontend files are bundled directly in `/app/html` inside the container: the production build of the web app in `web/` (its scripts, styles and fonts carry a hash of their content in the name, e.g. `assets/build/index-B1x2y3z4.js`, so the names change with every version and browsers keep them for a year without asking again). If you want the files on the host, you can optionally map this path as well:
 
 ```bash
 docker run -d \
@@ -440,17 +440,17 @@ The backend tests do not need the build: they serve a stand-in page (`tests/fixt
 
 ## 🧪 Tests
 
-All tests live in `tests/` and use the built-in Node test runner (Node 24, no extra packages):
+All tests live in `tests/` and use the built-in Node test runner (Node 24; the browser tests also Playwright, a development dependency of the web app):
 
 | File | Covers |
 | --- | --- |
 | `platform.test.js` | paths, logo, compression, security headers, proxy, SVG validation, Docker entrypoint |
 | `accounts.test.js` | users, groups and permissions (PocketBase layer), account deletion, reports |
 | `notifications.test.js` | Web Push, FCM, e-mail, notification settings, duty groups, duty reminders |
-| `finance.test.js` | standing orders, request retention, derived finance data, the fresh start of the fee accounts, the monthly fees over time (their rules, and what is stored about them), what the web app books (`web/src/lib/finance.js`) - and that the server books the same with its copy of these rules (`backend/bookings.js`, API v2) |
+| `finance.test.js` | standing orders, request retention, derived finance data, the fresh start of the fee accounts, the monthly fees over time (their rules, and what is stored about them), what the web app books (`web/src/lib/finance.ts`) - and that the server books the same with its copy of these rules (`backend/bookings.js`, API v2) |
 | `community.test.js` | events, guests and shared places, mentoring (capacity, encryption), AI input sanitising, polls, songbook, prayer requests, order of service |
 | `eventContext.test.js` | what the AI learns about events: only what the asking member may see, checked with the real access rules |
-| `media.test.js` | media library: folder rights and their inheritance, clean paths, the stored password, Nextcloud's answers, the web app's helpers (`web/src/lib/media.js`) |
+| `media.test.js` | media library: folder rights and their inheritance, clean paths, the stored password, Nextcloud's answers, the web app's helpers (`web/src/lib/media.ts`) |
 | `api.test.js` | the real server with PocketBase over HTTP: setup, login, permissions, finances, the fresh start of the fee accounts, the monthly fees over time, requests, receipts, events, sharing and guests, prayer requests, order of service, songbook, media (against a stand-in Nextcloud, `tests/fakeNextcloud.js`), page addresses, API v2 (its money as the app's statistics count it), the AI assistant and its lookups against stand-in AI providers (only when the model asks, the effort levels, permissions on every lookup, size caps, categories, providers without tool calls; Anthropic, OpenAI and Gemini through their own protocols, with what they refuse) |
 | `api-v2.test.js` | API v2 with its own server and PocketBase: lists saved as a whole keep every record (a map of donations an older version kept, sent back as a list; expenses without ids that moved), errors in the language of the request with the field that did not fit, the members' fee accounts, standing orders booked at once and ended, status changes as the web app makes them, receipts (pictures and PDFs), search, requests decided and booked in one step, the fees and fresh starts, member records linked to accounts, events with places, waiting list and the duty roster, mentoring, the songbook, prayer requests, media |
 | `ai.test.js` | what the server passes on from the AI provider's stream, and how tool calls arrive in it |
@@ -459,6 +459,7 @@ All tests live in `tests/` and use the built-in Node test runner (Node 24, no ex
 | `database.test.js` | the rules of the database structure (names, help texts, money in cents), what a write makes the server read again, and that docs/DATABASE.md is up to date |
 | `upgrade*.test.js` | the database upgrade: an instance from before it, filled by the frozen previous backend with years of odd data, answers every read of the old API for every role exactly as before; failures fall back to the previous backend; a twin of the instance that stays on the old backend gets the same changes and answers the same; older data the previous version kept as it was (holes in the donations list, times written as text, a sign-up of a deleted event) upgrades; a server stopped during the upgrade is no failed attempt; the dry run; after the switch nothing is undone - a cleanup that fails or is interrupted, or a read of the upgrade's record that fails, is tried again until it is through, and what would stop it for good (something of one's own in PocketBase that depends on an old table) is found before anything changes |
 | `years.test.js` | the fee accounts over years: two communities lived through day by day for twelve years, with everything that can happen in an order nobody planned (payments early, late and corrected, statuses changed after the fact, fees set for months to come and months past, edited, moved and taken back, fresh starts, an older app saving a fee) - every number the apps show compared with a second set of books that shares no code with the server (`tests/feeBooks.js`). And five years with the real server and PocketBase, which is stopped and wakes up on a later day (`tests/clock.js`) |
+| `browser/*.test.js` | the built web app in Chromium against the real server (`tests/browser/harness.js`): signing in and out, every page for every role, what the browser remembers, the menus with the keyboard, the start page (the overdue fee, what comes up, the own duties, new messages, a live update), prayer requests, polls, the songbook, mentoring (application, contact, the chat between two windows, report, end, block), events (both kinds, capacity and waiting list, participants, the duty plan with a request and its answer, the public link and a guest's registration), the finances (a member's requests and the treasurer's decision, bookings, balance, history, the report as a PDF, the fees), the own settings (profile picture, password, registration code, notifications, the calendar link, deleting the account), the system settings (accounts, groups and permissions, a new password, the configuration), the media library against a stand-in Nextcloud and the AI chat against a stand-in service - every test also fails on a script error, a console error or an answer of 500 and above on its page |
 
 ```bash
 cd backend && npm ci
@@ -467,7 +468,16 @@ YEARS_SEEDS=1-200 node --test ../tests/years.test.js   # a long look: 200 other 
 POCKETBASE_BIN=/path/to/pocketbase node ../tests/benchmark.js 300:30   # the books of 300 members over 30 years, before and after the upgrade: read again, first after a change, and API v2
 ```
 
-Shared helpers (temporary folders, environment variables, a frozen clock, starting the real server) are in `tests/helpers.js`. Every pull request to `develop` checks, lints and builds the web app, runs the suite on Node 24, builds the Docker image and audits the dependencies (`.github/workflows/tests.yml`; the audit only warns).
+The browser tests need the build and a Chromium for Playwright:
+
+```bash
+cd web && npm ci && npm run build
+npx playwright install chromium
+POCKETBASE_BIN=/path/to/pocketbase npm run test:browser
+npm run build:dev && AGORA_WEB_BUILD=web/dist-dev POCKETBASE_BIN=/path/to/pocketbase npm run test:browser   # a development build: Solid reports what its checks find ("[STRICT_READ_UNTRACKED] …") and every report fails the test
+```
+
+Shared helpers (temporary folders, environment variables, a frozen clock, starting the real server) are in `tests/helpers.js`. Every pull request to `develop` checks, lints and builds the web app, runs the suite and the browser tests on Node 24 (against the production build and a development build), builds the Docker image and audits the dependencies (`.github/workflows/tests.yml`; the audit only warns).
 
 Writing tests that protect without getting in the way:
 

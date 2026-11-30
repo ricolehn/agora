@@ -3,13 +3,15 @@
 // through the duty roster, so requests, answers, reminders and the apps keep working. Songs open in the band's key.
 import { createSignal } from 'solid-js';
 import { apiJson } from '../../../app/api';
-import { flushNow } from '../../../app/flush';
 import { t } from '../../../app/i18n';
 import { isModalOpen } from '../../../app/modals';
+import { newestWins } from '../../../app/util';
 import { keySteps } from '../../../lib/songbook';
-import { loadSongs, openSong, songbookLoaded, songs } from '../../songbook/api';
+import { openSong, songbookReady, songs } from '../../songbook/api';
 import { appEvents, type AppEvent } from '../store';
+import type { Duty, ProgramAnswer } from '../types';
 
+/** An item of the order of service (backend/program.js): a title or a song (in a key of its own), who, how long. */
 export type ProgramItem = {
   id: string;
   title?: string;
@@ -18,9 +20,8 @@ export type ProgramItem = {
   songKey?: string;
   minutes?: number | null;
   note?: string;
-  [key: string]: any;
 };
-export type Duty = { id: string; roleName?: string; status?: string; [key: string]: any };
+export type { Duty };
 
 export const PLAN_ENTRY_MODAL = 'plan-entry-modal';
 
@@ -31,19 +32,18 @@ export const programItems = (eventId: string | undefined) => (eventId && program
 
 export function setProgramItems(eventId: string, items: ProgramItem[]) {
   setProgram({ eventId, items });
-  flushNow();
 }
 
-let programLoad = 0;
+const programLoad = newestWins();
 /** Loads the order of service of an event (the same event keeps its order until the fresh one is there: no flicker). */
 export async function loadProgram(eventId: string): Promise<void> {
-  const load = ++programLoad;
+  const isNewest = programLoad();
   try {
-    const data = await apiJson(`/events/${encodeURIComponent(eventId)}/program`);
-    if (load !== programLoad) return;
+    const data = await apiJson<ProgramAnswer<ProgramItem>>(`/events/${encodeURIComponent(eventId)}/program`);
+    if (!isNewest()) return;
     const items: ProgramItem[] = Array.isArray(data.items) ? data.items : [];
-    if (items.some(item => item.songId) && !songbookLoaded()) await loadSongs();
-    if (load !== programLoad) return;
+    if (items.some(item => item.songId)) await songbookReady();
+    if (!isNewest()) return;
     setProgramItems(eventId, items);
   } catch {
     /* the roster stays without the order */

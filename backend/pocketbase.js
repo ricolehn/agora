@@ -1,5 +1,6 @@
 const { readNotificationSettings } = require('./notificationPrefs');
 const crypto = require('crypto');
+const { invalid } = require('./httpError');
 const {
   encryptMentoringText,
   decryptMentoringText
@@ -23,28 +24,19 @@ const {
 } = require('./db/client');
 const {
   normalizeRecordListInput,
-  toOptionalText,
-  toFiniteNumber,
-  calculateTotalPaid,
-  stableSerialize,
-  buildStableChildKey,
   stripNormalizedPersonData,
   buildPaymentRecordPayload,
   buildStatusHistoryRecordPayload,
   buildExpenseRecordPayload,
-  groupRecordsBy,
-  getChildRecordIdentity,
-  toSortedChildValues,
   hydratePersonRecord,
   buildPersonRecordPayload,
-  buildRequestRecordPayload,
   isOutdatedVersion,
-  isDeletedPerson,
-  deletedPersonPayload
+  isDeletedPerson
 } = require('./db/legacyShapes');
 const { queueRecordWrite } = require('./db/writeQueue');
 
 const { DEFAULT_SETTINGS, DEFAULT_SYSTEM_STATE } = require('./db/defaults');
+const { fullName } = require('./utils/names');
 
 // Older versions stored this fixed code until someone made a new one: anyone could register with it
 const LEGACY_DEFAULT_INVITE_CODE = '123456';
@@ -68,11 +60,6 @@ function ownerClaim(system, user) {
 }
 
 // Every collection is the server's alone: it reads and writes as superuser, and the apps only reach the data through it.
-// A member's own PocketBase token (the session token) could otherwise read and change records directly wherever
-// PocketBase's port is reachable - from another container on the same Docker network, or where port 8090 is published
-// for the admin page. Only the users collection lets a token read its own record (the server's sign-in check).
-const SERVER_ONLY_RULES = { listRule: null, viewRule: null, createRule: null, updateRule: null, deleteRule: null };
-
 function generatePocketBaseCredentials() {
   return {
     url: getPocketBaseBaseUrl(),
@@ -126,7 +113,7 @@ function toPublicUser(record) {
     rawEmail: record.email || '',
     firstName: record.firstName || '',
     lastName: record.lastName || '',
-    name: record.name || `${record.firstName || ''} ${record.lastName || ''}`.trim(),
+    name: fullName(record),
     admin: record.admin === true || isOwner,
     owner: isOwner,
     superAdmin: isOwner,
@@ -199,7 +186,7 @@ async function getStateValue(appConfig, key, fallback = null) {
 }
 
 async function ensureStateDefaults(appConfig) {
-  // The fee settings are kept by the books (context.js writes them at every start); donations start as the empty map
+  // The fee settings are kept by the books (runtime.js writes them at every start); donations start as the empty map
   const defaults = new Map([
     ['system', DEFAULT_SYSTEM_STATE]
   ]);
@@ -338,6 +325,12 @@ async function grantNewPermission(appConfig, permission, flag, what) {
   await updateSystemState(appConfig, (current) => ({ ...current, [flag]: true }));
 }
 
+/** The id of the owner's account, as the instance's settings name it (ownerUid; older instances superAdminUid). */
+async function ownerUidOf(appConfig) {
+  const system = await getStateValue(appConfig, 'system', DEFAULT_SYSTEM_STATE);
+  return system?.ownerUid || system?.superAdminUid || null;
+}
+
 const SYSTEM_STATE_LOCK = 'state:system';
 
 /**
@@ -464,7 +457,7 @@ async function updateOwnPassword(appConfig, email, userId, oldPassword, password
     await loginUser(email, oldPassword);
   } catch (error) {
     // Only a sign-in that is turned down means a wrong password; a database that does not answer is an error
-    if (error?.status >= 400 && error.status < 500) throw Object.assign(new Error('The password is not correct.'), { status: 400 });
+    if (error?.status >= 400 && error.status < 500) throw invalid('The password is not correct.');
     throw error;
   }
   await adminResetUserPassword(appConfig, userId, password);
@@ -534,58 +527,10 @@ const getRequestRecord = (appConfig, requestKey) => financeStore.getRequestRecor
 const listRequestRecords = (appConfig, query = {}) => financeStore.listRequestRecords(appConfig, query);
 const upsertRequestRecord = (appConfig, requestKey, value) => financeStore.upsertRequestRecord(appConfig, requestKey, value);
 
-function resolveUserPermissions(userGroups = [], allGroups = []) {
-  const groupIds = Array.isArray(userGroups) ? userGroups : (userGroups ? [String(userGroups)] : []);
-  const matchingGroups = (Array.isArray(allGroups) ? allGroups : []).filter((g) => groupIds.includes(g.id) || groupIds.includes(g.name));
-  const permSet = new Set();
-  for (const g of matchingGroups) {
-    const perms = Array.isArray(g.permissions) ? g.permissions : [];
-    for (const p of perms) {
-      if (typeof p === 'string' && p.trim()) {
-        permSet.add(p.trim());
-      }
-    }
-  }
-  const permissions = Array.from(permSet);
-  const canManageFinances = permissions.includes('manage_finances');
-  const canViewFinances = canManageFinances || permissions.includes('view_finances');
-  const canManageRegistrationCode = permissions.includes('manage_registration_code');
-  const canAccessAi = permissions.includes('access_ai');
-  const canParticipateMentoring = true;
-  const canManageMentoring = permissions.includes('manage_mentoring');
-  const canManageEvents = permissions.includes('manage_events');
-  return {
-    // Accounts keep their groups by id, events their target groups by name (eventAccess.js)
-    groupIds: matchingGroups.map((g) => g.id).filter(Boolean),
-    groupNames: matchingGroups.map((g) => g.name).filter(Boolean),
-    permissions,
-    canManageFinances,
-    canViewFinances,
-    canManageRegistrationCode,
-    canAccessAi,
-    canParticipateMentoring,
-    canManageMentoring,
-    canManageEvents
-  };
-}
-
 // Groups in user_groups (backend/db/stores/accounts.js)
 const listGroupRecords = (appConfig = null) => accountsStore.listGroupRecords(appConfig);
 const createGroupRecord = (appConfig, group) => accountsStore.createGroupRecord(appConfig, group);
 const updateGroupRecord = (appConfig, id, group) => accountsStore.updateGroupRecord(appConfig, id, group);
-
-const SYSTEM_PERMISSIONS = [
-  { id: 'view_finances', name: 'Finance management (read only)', description: 'Allows viewing balances, history, transactions and reports without editing rights' },
-  { id: 'manage_finances', name: 'Finance management (full access)', description: 'Allows recording, editing, booking and deleting payments, donations, expenses and standing orders' },
-  { id: 'manage_registration_code', name: 'Manage registration code', description: 'Allows viewing, copying and regenerating the registration code for new members' },
-  { id: 'access_ai', name: 'Use AI support', description: 'Allows access to and use of the built-in AI assistant' },
-  { id: 'manage_mentoring', name: 'Mentoring management', description: 'Allows leaders to review, approve or reject mentor applications (no access to private chats)' },
-  { id: 'manage_events', name: 'Event & duty roster management', description: 'Allows creating recurring appointments and full management of all events and duties' },
-  { id: 'manage_songbook', name: 'Manage songbook', description: 'Allows adding, editing and deleting songs in the songbook' },
-  { id: 'manage_prayers', name: 'Moderate prayer requests', description: 'Allows removing unsuitable prayer requests (anonymous ones stay anonymous)' },
-  { id: 'manage_media', name: 'Extended media rights', description: 'Allows deciding which groups may read, write or not see a media folder; sees every folder, its files only where the rights allow' }
-];
-
 const deleteGroupRecord = (appConfig, id) => accountsStore.deleteGroupRecord(appConfig, id);
 
 // Mentors
@@ -795,6 +740,7 @@ module.exports = {
   financeStore,
   withSecureInviteCode,
   ownerClaim,
+  ownerUidOf,
   invalidateReadCache,
   getPushSubscriptionByEndpoint,
   upsertPushSubscription,
@@ -850,7 +796,6 @@ module.exports = {
   createGroupRecord,
   updateGroupRecord,
   deleteGroupRecord,
-  resolveUserPermissions,
   listPeopleRecords,
   getPeopleRecord,
   upsertPeopleRecord,
@@ -870,7 +815,6 @@ module.exports = {
   listRequestRecords,
   getRequestRecord,
   upsertRequestRecord,
-  SYSTEM_PERMISSIONS,
   listMentorRecords,
   getMentorRecord,
   getMentorByUserId,

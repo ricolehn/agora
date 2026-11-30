@@ -1,15 +1,16 @@
 // The AI assistant's chat: the conversation that goes to the server, what the page shows of it, sending with the
 // answer streamed in, a new chat. The page (AiChatPage.tsx) draws it; each reply draws itself (reply.ts).
-import { createSignal } from 'solid-js';
-import { API, auth } from '../../app/api';
+import { createSignal, onFlush } from 'solid-js';
+import { API, auth, errorMessage, type ErrorAnswer } from '../../app/api';
 import { t } from '../../app/i18n';
 import { activeTab } from '../../app/router';
 import { scrollContainer } from '../../app/shell';
-import { splitAiThinking } from '../../lib/aiReply.js';
+import { fitChatInput, onChatInputKey } from '../../ui/chatInput';
+import { splitAiThinking } from '../../lib/aiReply';
 import type { AiSignState } from './AiSign';
+import type { StreamPart } from '../../lib/aiReply';
 import { createAiReply, type AiReply } from './reply';
 import { aiChatAtEnd, aiChatToEnd, chatElements } from './scroll';
-import { flushNow } from '../../app/flush';
 
 export type ChatEntry =
   | { role: 'user'; text: string; afterWelcome: boolean }
@@ -39,16 +40,11 @@ const putWelcome = (next: 'shown' | 'leaving' | 'gone') => {
   setWelcome(next);
 };
 
-const MAX_AI_CHAT_INPUT_HEIGHT = 120;
 // Without a single byte for this long (the server sends a sign of life every 15 s) the connection is gone
 const AI_IDLE_TIMEOUT_MS = 75000;
 
 /** The input grows with its text (up to a limit, then it scrolls). */
-export function adjustAiInputHeight(input = chatElements.input) {
-  if (!input) return;
-  input.style.height = 'auto';
-  input.style.height = `${Math.max(24, Math.min(input.scrollHeight, MAX_AI_CHAT_INPUT_HEIGHT))}px`;
-}
+export const adjustAiInputHeight = (input = chatElements.input) => fitChatInput(input);
 
 /** A new chat: a friendly start with three questions the assistant can answer. */
 export function clearAiChat() {
@@ -83,10 +79,8 @@ export function askAi(text: string) {
 
 /** Ctrl/Cmd+Enter sends; plain Enter inserts a new line and grows the field. */
 export function onAiInputKey(event: KeyboardEvent) {
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault();
-    void sendAiMessage();
-  } else if (event.key === 'Enter') {
+  if (onChatInputKey(event, () => void sendAiMessage())) return;
+  if (event.key === 'Enter') {
     const input = event.currentTarget as HTMLTextAreaElement;
     setTimeout(() => adjustAiInputHeight(input), 0);
   }
@@ -114,9 +108,9 @@ function dismissWelcome(): boolean {
 
 function appendEntry(entry: { role: 'user'; text: string } | { role: 'assistant'; reply: AiReply; seed: number }) {
   const afterWelcome = dismissWelcome();
-  setEntries([...entries(), { ...entry, afterWelcome }]);
-  flushNow();
-  aiChatToEnd();
+  setEntries(list => [...list, { ...entry, afterWelcome }]);
+  // To the end once the new entry is there
+  onFlush(aiChatToEnd);
 }
 
 // Normalizes text for AI providers: NFC, no control characters or lone surrogates, LF line endings
@@ -156,9 +150,9 @@ async function readReplyStream(res: Response, reply: AiReply, keepAlive: () => v
       finished = true;
       return;
     }
-    let parsed: any;
+    let parsed: StreamPart & { error?: string };
     try {
-      parsed = JSON.parse(data);
+      parsed = JSON.parse(data) as StreamPart & { error?: string };
     } catch {
       return;
     }
@@ -225,7 +219,7 @@ export async function sendAiMessage() {
       signal: controller.signal
     });
     if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
+      const errData = (await res.json().catch(() => ({}))) as ErrorAnswer;
       throw new Error(errData.detail || errData.error || `HTTP ${res.status}`);
     }
     await readReplyStream(res, reply, keepAlive);
@@ -235,15 +229,15 @@ export async function sendAiMessage() {
     if (!clean) throw new Error(reply.reasoning ? t('ai_only_thought', 'The AI thought about it but sent no answer. Please try again.') : t('ai_no_answer', 'No answer came back. Please try again.'));
     // "Report reply" under a finished answer: sends it with the question to the admins (Google Play AI content policy)
     reply.allowReport({ answer: clean, prompt: [...aiMessages].reverse().find(m => m.role === 'user')?.content || '' });
-    flushNow();
-    if (aiChatAtEnd()) aiChatToEnd();
+    // Still at the end once the report link is there
+    onFlush(() => aiChatAtEnd() && aiChatToEnd());
     aiMessages.push({ role: 'assistant', content: clean });
-  } catch (err: any) {
+  } catch (err) {
     reply.stop();
     // A new chat cancelled this reply: nothing to show
     if (controller.signal.aborted && !timedOut) return;
     console.error('AI chat error:', err);
-    const reason = timedOut ? t('ai_timeout', 'The AI stopped answering. Please try again.') : err?.message || t('error_unknown', 'Unknown error');
+    const reason = timedOut ? t('ai_timeout', 'The AI stopped answering. Please try again.') : errorMessage(err) || t('error_unknown', 'Unknown error');
     reply.fail(t('ai_error', 'Error: {message}', { message: reason }));
     // Drop the failed question so it can be asked again
     if (aiMessages[aiMessages.length - 1]?.role === 'user') aiMessages.pop();

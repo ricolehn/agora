@@ -8,7 +8,8 @@ import { avatarRing } from '../../app/session';
 import { fullName } from '../../app/util';
 import { Avatar } from '../../ui/Avatar';
 import { Button } from '../../ui/Button';
-import { Input, Switch } from '../../ui/form';
+import { SearchInput } from '../../ui/feedback';
+import { Input, Select, Switch } from '../../ui/form';
 import { Icon } from '../../ui/Icon';
 import {
   accountSearch, activeGroup, canDeleteAccount, deleteUserAccount, filterByGroup, groupFilter, isOwnerAccount, newGroupName,
@@ -19,15 +20,16 @@ import { openCreateUserModal } from './CreateUserDialog';
 import { openGroupModal } from './GroupDialog';
 import { LineIcon } from './parts';
 import { openResetPasswordModal } from './ResetPasswordDialog';
+import type { User } from '../../app/types';
 
 // --- Groups ---
 // Desktop: a list in the sidebar; below 1280px chips (a wrapping row on tablets, a scrolling row on phones)
 const GROUP_ITEM =
-  'group flex w-full cursor-pointer select-none items-center justify-between rounded-[10px] border px-2.5 py-2 text-left text-[0.88rem] font-semibold ' +
+  'group flex w-full cursor-pointer select-none items-center justify-between rounded-[10px] border px-2.5 py-2 text-left text-88 font-semibold ' +
   'transition-[transform,opacity,box-shadow,background-color,border-color,color] duration-150 ease-[ease] ' +
-  'max-[1280px]:w-auto max-[1280px]:flex-[0_0_auto] max-[1280px]:gap-1.5 max-[1280px]:rounded-[20px] max-[1280px]:px-3 max-[1280px]:py-[7px] max-md:max-w-[200px]';
+  'max-xl:w-auto max-xl:flex-[0_0_auto] max-xl:gap-1.5 max-xl:rounded-[20px] max-xl:px-3 max-xl:py-[7px] max-md:max-w-[200px]';
 const GROUP_ITEM_ACTIVE = 'border-primary bg-surface-alt text-primary shadow-[0_1px_3px_rgba(0,0,0,0.05)] max-md:bg-primary max-md:text-white';
-const GROUP_ITEM_IDLE = 'border-transparent bg-transparent text-text hover:bg-surface-alt max-[1280px]:border-border max-[1280px]:bg-surface-alt';
+const GROUP_ITEM_IDLE = 'border-transparent bg-transparent text-text hover:bg-surface-alt max-xl:border-border max-xl:bg-surface-alt';
 
 function GroupItem(props: { group?: { id: string; name: string; memberCount?: number }; label: string; icon: string; count: number; active: boolean }) {
   return (
@@ -39,7 +41,7 @@ function GroupItem(props: { group?: { id: string; name: string; memberCount?: nu
       <div class="ml-1.5 flex items-center gap-1">
         <span
           class={[
-            'rounded-[10px] border px-[7px] py-0.5 text-[0.75rem] font-bold',
+            'rounded-[10px] border px-[7px] py-0.5 text-75 font-bold',
             props.active ? 'border-primary bg-primary text-white max-md:border-transparent max-md:bg-white/25' : 'border-border bg-surface-alt text-text-secondary'
           ]}
         >
@@ -75,22 +77,22 @@ function GroupsSidebar() {
     <div
       class={[
         'flex w-full min-w-0 max-w-full flex-col gap-2.5 rounded-[16px] border border-border bg-surface p-3.5 shadow-card',
-        'max-[1280px]:rounded-[14px] max-[1280px]:px-3.5 max-[1280px]:py-3',
-        'md:max-[1280px]:flex-row md:max-[1280px]:flex-wrap md:max-[1280px]:items-center md:max-[1280px]:gap-x-3.5 md:max-[1280px]:gap-y-2.5'
+        'max-xl:rounded-[14px] max-xl:px-3.5 max-xl:py-3',
+        'md:max-xl:flex-row md:max-xl:flex-wrap md:max-xl:items-center md:max-xl:gap-x-3.5 md:max-xl:gap-y-2.5'
       ]}
     >
-      <div class="flex items-center justify-between border-b border-border-light pb-2 max-md:pb-1.5 md:max-[1280px]:border-b-0 md:max-[1280px]:pb-0">
-        <div class="flex items-center gap-2 text-[0.95rem] font-bold text-text">
+      <div class="flex items-center justify-between border-b border-border-light pb-2 max-md:pb-1.5 md:max-xl:border-b-0 md:max-xl:pb-0">
+        <div class="flex items-center gap-2 text-95 font-bold text-text">
           <Icon name="users" size={18} />
           <span>{t('groups_sidebar_title', 'Groups')}</span>
         </div>
       </div>
 
-      <div class="flex items-center gap-1.5 md:max-[1280px]:order-3 md:max-[1280px]:flex-[0_1_280px]">
+      <div class="flex items-center gap-1.5 md:max-xl:order-3 md:max-xl:flex-[0_1_280px]">
         <Input
           id="nc-new-group-name"
           type="text"
-          class="!h-[34px] min-w-0 flex-1 !rounded-[8px] !px-2.5 !py-1.5 !text-[0.82rem]"
+          class="h-[34px] min-w-0 flex-1 rounded-[8px] px-2.5 py-1.5 text-82"
           placeholder={t('group_add_placeholder', 'New group...')}
           value={newGroupName()}
           onInput={e => setNewGroupName(e.currentTarget.value)}
@@ -102,7 +104,7 @@ function GroupsSidebar() {
           }}
         />
         <Button
-          class="!h-[34px] shrink-0 !rounded-[8px] !px-2.5 !py-0"
+          class="h-[34px] shrink-0 rounded-[8px] px-2.5 py-0"
           title={t('admin_create_group', 'Create group')}
           aria-label={t('admin_create_group', 'Create group')}
           onClick={() => void submitQuickAddGroup()}
@@ -115,7 +117,7 @@ function GroupsSidebar() {
         id="nc-groups-list"
         class={[
           'flex max-h-[480px] flex-col gap-1 overflow-y-auto',
-          'md:max-[1280px]:order-2 md:max-[1280px]:max-h-none md:max-[1280px]:flex-[1_1_100%] md:max-[1280px]:flex-row md:max-[1280px]:flex-wrap md:max-[1280px]:gap-2 md:max-[1280px]:p-0',
+          'md:max-xl:order-2 md:max-xl:max-h-none md:max-xl:flex-[1_1_100%] md:max-xl:flex-row md:max-xl:flex-wrap md:max-xl:gap-2 md:max-xl:p-0',
           'max-md:max-h-none max-md:w-full max-md:min-w-0 max-md:max-w-full max-md:flex-row max-md:gap-2 max-md:overflow-x-auto max-md:px-0.5 max-md:pb-2 max-md:pt-0.5'
         ]}
       >
@@ -129,15 +131,16 @@ function GroupsSidebar() {
 // --- Accounts ---
 const BADGE = 'inline-block rounded-[8px] border border-border bg-surface-alt px-2 py-[3px] text-text-secondary';
 const TH =
-  'border-b border-border bg-surface-alt px-4 py-3 align-middle text-[0.82rem] font-semibold uppercase tracking-[0.03em] text-text-secondary ' +
-  'md:max-[1280px]:px-2.5 md:max-[1280px]:py-2.5 md:max-[1280px]:text-[0.86rem] md:max-[1280px]:first:pl-4 max-md:px-3 max-md:py-2.5 max-md:text-[0.85rem]';
+  'border-b border-border bg-surface-alt px-4 py-3 align-middle text-82 font-semibold uppercase tracking-[0.03em] text-text-secondary ' +
+  'md:max-xl:px-2.5 md:max-xl:py-2.5 md:max-xl:text-85 md:max-xl:first:pl-4 max-md:px-3 max-md:py-2.5 max-md:text-85';
+// The cell's padding and type size are weak: a cell's own class for them wins (at every width)
 const TD =
-  'border-b border-border px-4 py-3 align-middle ' +
-  'md:max-[1280px]:px-2.5 md:max-[1280px]:py-2.5 md:max-[1280px]:text-[0.86rem] md:max-[1280px]:first:pl-4 max-md:px-3 max-md:py-2.5 max-md:text-[0.85rem]';
+  'border-b border-border weak:px-4 weak:py-3 align-middle ' +
+  'weak:md:max-xl:px-2.5 weak:md:max-xl:py-2.5 weak:md:max-xl:text-85 weak:md:max-xl:first:pl-4 weak:max-md:px-3 weak:max-md:py-2.5 weak:max-md:text-85';
 const ICON_BTN =
   'flex items-center justify-center rounded-[8px] border border-border bg-transparent p-1.5 text-text-secondary transition-[transform,opacity,box-shadow,background-color,border-color,color] duration-150 ease-[ease] max-md:min-h-[34px] max-md:min-w-[34px]';
 
-function AccountRow(props: { user: any }) {
+function AccountRow(props: { user: User }) {
   const name = () => fullName(props.user) || t('status_unknown', 'Unknown');
   const owner = () => isOwnerAccount(props.user);
   const memberSince = () => {
@@ -154,15 +157,15 @@ function AccountRow(props: { user: any }) {
       <td class={TD}>
         <div class="flex items-center gap-3">
           {/* 40px with the role ring (.nc-avatar) */}
-          <Avatar uid={props.user.uid} name={name()} size={34} ring={avatarRing(props.user)} initialsClass="text-[0.78rem]" />
+          <Avatar uid={props.user.uid} name={name()} size={34} ring={avatarRing(props.user)} initialsClass="text-78" />
           <div class="flex flex-col">
             <div class="flex items-center gap-1.5 font-semibold text-text">
               <span>{name()}</span>
               <Show when={owner()}>
-                <span class="flex items-center gap-[3px] rounded-[6px] bg-[rgba(245,158,11,0.15)] px-1.5 py-0.5 text-[0.72rem] font-bold text-[#d97706]">👑 {t('badge_owner', 'Owner')}</span>
+                <span class="flex items-center gap-[3px] rounded-[6px] bg-[rgba(245,158,11,0.15)] px-1.5 py-0.5 text-72 font-bold text-[#d97706]">👑 {t('badge_owner', 'Owner')}</span>
               </Show>
               <Show when={props.user.isClaimed === false}>
-                <span class="block rounded-[8px] border border-[rgba(245,158,11,0.3)] bg-[rgba(245,158,11,0.12)] px-1.5 py-0.5 text-[0.72rem] font-semibold text-[#d97706]">
+                <span class="block rounded-[8px] border border-[rgba(245,158,11,0.3)] bg-[rgba(245,158,11,0.12)] px-1.5 py-0.5 text-72 font-semibold text-[#d97706]">
                   ⏳ {t('badge_unclaimed', 'Not Registered')}
                 </span>
               </Show>
@@ -170,17 +173,17 @@ function AccountRow(props: { user: any }) {
           </div>
         </div>
       </td>
-      <td class={[TD, '!text-[0.88rem] text-text-secondary']}>
+      <td class={[TD, 'text-88 text-text-secondary']}>
         <Show when={props.user.email} fallback={<span class="italic opacity-50">{t('accounts_no_login', 'No login credentials')}</span>}>
           {props.user.email}
         </Show>
       </td>
       <td class={[TD, 'cursor-pointer']} title={t('modal_assign_group_title', 'Assign Groups')} onClick={() => openAssignGroupModal(props.user.uid)}>
-        <Show when={groups().length > 0} fallback={<span class={[BADGE, 'm-0.5 border-dashed text-[0.78rem] font-semibold opacity-60']}>+ {t('admin_assign_short', 'Assign')}</span>}>
+        <Show when={groups().length > 0} fallback={<span class={[BADGE, 'm-0.5 border-dashed text-78 font-semibold opacity-60']}>+ {t('admin_assign_short', 'Assign')}</span>}>
           <For each={groups()}>
             {g => (
               <>
-                <span class={[BADGE, 'm-0.5 text-[0.78rem] font-semibold']}>{g.name}</span>{' '}
+                <span class={[BADGE, 'm-0.5 text-78 font-semibold']}>{g.name}</span>{' '}
               </>
             )}
           </For>
@@ -189,25 +192,25 @@ function AccountRow(props: { user: any }) {
       <td class={TD}>
         <Input
           type="date"
-          class="!m-0 !h-[30px] !w-[130px] !rounded-[8px] !px-1.5 !py-[3px] !text-[0.82rem]"
+          class="m-0 h-[30px] w-[130px] rounded-[8px] px-1.5 py-[3px] text-82"
           value={memberSince()}
           onChange={e => void updateUserMemberSince(props.user.uid, e.currentTarget.value)}
         />
       </td>
       <td class={TD}>
-        <select
-          class="cursor-pointer rounded-[8px] border border-border bg-surface px-2.5 py-1.5 text-[0.85rem] font-semibold text-text"
+        <Select
+          class="w-auto cursor-pointer rounded-[8px] border-border bg-surface px-2.5 py-1.5 text-85 font-semibold"
           value={props.user.pays !== false ? 'yes' : 'no'}
           onChange={e => void toggleUserPays(props.user.uid, e.currentTarget.value === 'yes')}
         >
           <option value="yes">{t('option_yes', 'Yes')}</option>
           <option value="no">{t('option_no', 'No')}</option>
-        </select>
+        </Select>
       </td>
       <td class={TD}>
         {/* A block in the cell: centred in the row like the old switch (its checkbox gave it a text baseline) */}
         <Switch
-          class="!block"
+          class="block"
           checked={!!props.user.admin}
           disabled={owner()}
           aria-label={t('col_system_admin', 'System Admin')}
@@ -238,7 +241,7 @@ function AccountRow(props: { user: any }) {
 function EmptyRow(props: { text: string }) {
   return (
     <tr class="[&:last-child>td]:border-b-0">
-      <td colspan="7" class={[TD, '!p-[30px] text-center text-text-secondary']}>
+      <td colspan="7" class={[TD, 'p-[30px] text-center text-text-secondary']}>
         {props.text}
       </td>
     </tr>
@@ -248,23 +251,19 @@ function EmptyRow(props: { text: string }) {
 export function AccountsPanel() {
   const rows = createMemo(shownAccounts);
   return (
-    <div class="grid w-full min-w-0 max-w-full grid-cols-[240px_minmax(0,1fr)] items-start gap-5 max-[1280px]:flex max-[1280px]:flex-col max-[1280px]:gap-3.5">
+    <div class="grid w-full min-w-0 max-w-full grid-cols-[240px_minmax(0,1fr)] items-start gap-5 max-xl:flex max-xl:flex-col max-xl:gap-3.5">
       <GroupsSidebar />
 
       <div class="w-full min-w-0 max-w-full overflow-hidden">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3 max-md:w-full max-md:max-w-full max-md:flex-col max-md:items-stretch max-md:gap-2.5">
-          {/* #accounts-search: a round field on the soft fill that keeps its look while focused (only the symbol turns teal) */}
-          <Input
+          <SearchInput
             id="accounts-search"
-            type="text"
-            icon={<Icon name="magnifier" size={18} />}
-            wrapperClass="min-w-[200px] max-w-[360px] flex-1 max-md:w-full max-md:max-w-full"
-            class="!rounded-full !border-border-light !bg-surface-alt !shadow-[inset_0_1px_2px_rgba(0,0,0,0.02)]"
-            placeholder={t('accounts_search_placeholder', 'Search users...')}
+            class="mb-0 min-w-[200px] max-w-[360px] flex-1 max-md:w-full max-md:max-w-full"
             value={accountSearch()}
-            onInput={e => setAccountSearch(e.currentTarget.value)}
+            onInput={setAccountSearch}
+            placeholder={t('accounts_search_placeholder', 'Search users...')}
           />
-          <Button size="small" class="!gap-1.5 max-md:min-h-[42px] max-md:w-full" onClick={openCreateUserModal}>
+          <Button size="small" class="gap-1.5 max-md:min-h-[42px] max-md:w-full" onClick={openCreateUserModal}>
             <LineIcon size={16}>
               <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
               <circle cx="9" cy="7" r="4" />
@@ -279,11 +278,11 @@ export function AccountsPanel() {
           {group => (
             <div class="mb-3.5 flex items-center justify-between rounded-xl border border-border bg-surface-alt px-3.5 py-2 max-md:w-full max-md:max-w-full max-md:flex-col max-md:items-start max-md:gap-2">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-[0.85rem] font-medium text-text-secondary">{t('filter_active_group', 'Filtered by group:')}</span>
-                <span class={[BADGE, 'text-[0.85rem] font-bold']}>{group().name}</span>
-                <span class="text-[0.8rem] text-text-secondary">{t('admin_group_user_count', '({count} users)', { count: rows().length })}</span>
+                <span class="text-85 font-medium text-text-secondary">{t('filter_active_group', 'Filtered by group:')}</span>
+                <span class={[BADGE, 'text-85 font-bold']}>{group().name}</span>
+                <span class="text-80 text-text-secondary">{t('admin_group_user_count', '({count} users)', { count: rows().length })}</span>
               </div>
-              <Button variant="secondary" size="small" class="!px-2.5 !py-1 !text-[0.8rem] max-md:w-full" onClick={() => filterByGroup(null)}>
+              <Button variant="secondary" size="small" class="px-2.5 py-1 text-80 max-md:w-full" onClick={() => filterByGroup(null)}>
                 {t('btn_clear_group_filter', 'Clear filter')}
               </Button>
             </div>
@@ -291,7 +290,7 @@ export function AccountsPanel() {
         </Show>
 
         <div class="block w-full min-w-0 max-w-full overflow-x-auto rounded-[16px] border border-border bg-surface shadow-[0_2px_8px_rgba(0,0,0,0.02)] max-md:rounded-[12px]">
-          <table class="w-full min-w-[780px] border-collapse text-left text-[0.92rem]">
+          <table class="w-full min-w-[780px] border-collapse text-left text-92">
             <thead>
               <tr>
                 <th class={[TH, 'min-w-[170px] text-left']}>{t('col_name_avatar', 'Name')}</th>

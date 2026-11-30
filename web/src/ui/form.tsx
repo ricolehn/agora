@@ -1,10 +1,25 @@
 import type { JSX } from '@solidjs/web';
-import { Show, createSignal, omit, useContext } from 'solid-js';
+import { Show, createSignal, createStore, omit, useContext } from 'solid-js';
 import { t } from '../app/i18n';
 import { DialogBodyContext } from './context';
 import { Icon } from './Icon';
 
 // Named Tailwind text sizes also set a line height: only arbitrary sizes here, the line height stays the browser's.
+
+/**
+ * The fields of a form as a store, with a setter for one field (an input's change) and the store's own setter for
+ * many at a time (filling the form). Like every write they show with Solid's next update.
+ */
+export function createForm<T extends object>(initial: T) {
+  // A form is a record of values, never a function: Solid's typing of createStore cannot tell that for any T
+  const [form, setForm] = createStore<T>(initial as Exclude<T, Function>);
+  const setField = <K extends keyof T>(key: K, value: T[K]) => {
+    setForm(draft => {
+      (draft as T)[key] = value;
+    });
+  };
+  return [form, setField, setForm] as const;
+}
 
 /** A field label (.form-label); smaller inside a dialog's body. */
 export function Label(props: { for?: string; id?: string; class?: string; children?: JSX.Element }) {
@@ -13,7 +28,7 @@ export function Label(props: { for?: string; id?: string; class?: string; childr
     <label
       for={props.for}
       id={props.id}
-      class={['block font-semibold text-text-secondary', inDialog ? 'mb-[3px] text-[0.78rem]' : 'mb-1.5 text-[0.85rem]', props.class]}
+      class={['block font-semibold text-text-secondary', inDialog ? 'weak:mb-[3px] text-78' : 'weak:mb-1.5 text-85', props.class]}
     >
       {props.children}
     </label>
@@ -32,25 +47,32 @@ export function Field(props: { label?: JSX.Element; for?: string; hint?: JSX.Ele
       </Show>
       {props.children}
       <Show when={props.hint}>
-        <div class="mt-[5px] text-[0.75rem] leading-[1.35] text-text-secondary">{props.hint}</div>
+        <div class="mt-[5px] text-75 leading-[1.35] text-text-secondary">{props.hint}</div>
       </Show>
     </div>
   );
 }
 
-// .form-input / .form-select: a 1px hairline on the soft fill, a clear focus ring
+// .form-input / .form-select: a 1px hairline on the soft fill, a clear focus ring. The size and the fill are weak
+// (zero specificity): a caller's class for them wins without "!"
 const CONTROL =
-  'w-full text-text outline-none [transition:border-color_0.2s_var(--ease),box-shadow_0.2s_var(--ease),background-color_0.2s_var(--ease)] ' +
-  'hover:not-focus:border-[rgba(48,38,26,0.24)] focus:border-primary dark:border-white/12 dark:hover:not-focus:border-[rgba(48,38,26,0.24)] dark:focus:border-primary';
-const ON_PAGE = 'rounded-[12px] border border-[rgba(48,38,26,0.14)] bg-surface-alt p-3 text-[1rem] focus:bg-surface focus:shadow-ring';
+  'weak:w-full text-text outline-none [transition:border-color_0.2s_var(--ease),box-shadow_0.2s_var(--ease),background-color_0.2s_var(--ease)]';
+const ON_PAGE = 'weak:rounded-[12px] border weak:p-3 weak:text-100 focus:shadow-ring';
 // Inside a dialog's body: smaller, on the dialog's surface, a finer ring
-const IN_DIALOG = 'rounded-[9px] border-[1.5px] border-border bg-surface px-[11px] py-2 text-[0.9rem] focus:shadow-[0_0_0_2px_rgba(var(--brand-rgb),0.12)]';
-// .input-error: red frame and a short shake (set it again to shake again)
-const INVALID = '!border-danger !bg-[rgba(239,68,68,0.05)] animate-shake';
+const IN_DIALOG = 'weak:rounded-[9px] border-[1.5px] weak:px-[11px] weak:py-2 weak:text-90 focus:shadow-[0_0_0_2px_rgba(var(--brand-rgb),0.12)]';
+// The frame and the fill of a field without an error: darker on hover, the brand's colour with the focus (on a page
+// the focus also takes the surface)
+const FRAME =
+  'hover:not-focus:border-[rgba(48,38,26,0.24)] focus:border-primary dark:border-white/12 dark:hover:not-focus:border-[rgba(48,38,26,0.24)] dark:focus:border-primary';
+const FILL_ON_PAGE = 'weak:border-[rgba(48,38,26,0.14)] weak:bg-surface-alt focus:bg-surface';
+const FILL_IN_DIALOG = 'border-border weak:bg-surface';
+// .input-error: instead of those a red frame in every state, a light red fill and a short shake (set it again to shake
+// again); the fill is weak like the others, so a field that keeps its surface (the amount) says so with its class
+const INVALID = 'border-danger weak:bg-[rgba(239,68,68,0.05)] animate-shake';
 
 /** The classes of a text field (.form-input), for inputs the components below do not cover. */
 export function controlClass(opts: { inDialog?: boolean; invalid?: boolean } = {}): JSX.ClassValue {
-  return [CONTROL, opts.inDialog ? IN_DIALOG : ON_PAGE, { [INVALID]: !!opts.invalid }];
+  return [CONTROL, opts.inDialog ? IN_DIALOG : ON_PAGE, opts.invalid ? INVALID : [FRAME, opts.inDialog ? FILL_IN_DIALOG : FILL_ON_PAGE]];
 }
 
 /** A symbol inside the field on the left (.input-with-icon): 20px icons, the field text starts at 56px. */
@@ -135,6 +157,21 @@ export function PasswordInput(props: Omit<InputProps, 'type'>) {
 }
 
 /** An on/off switch (.switch with its .slider); size "sm" is the one in dialog rows (.modal-switch-row). */
+/**
+ * A switch with its label beside it (a .form-group row); [small]: the small switch and label of the finance dialogs.
+ * The space below it yields to `class` (15px; none when small).
+ */
+export function SwitchRow(props: { id: string; checked: boolean; onChange: (checked: boolean) => void; label: JSX.Element; small?: boolean; class?: string }) {
+  return (
+    <div class={['flex items-center', props.small ? 'gap-2 py-0.5' : 'gap-2.5', props.class ?? (props.small ? '' : 'mb-[15px]')]}>
+      <Switch id={props.id} size={props.small ? 'sm' : undefined} checked={props.checked} onChange={checked => props.onChange(checked)} />
+      <label for={props.id} class={['m-0 cursor-pointer font-semibold', { 'text-85 text-text': props.small }]}>
+        {props.label}
+      </label>
+    </div>
+  );
+}
+
 export function Switch(props: {
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -149,7 +186,7 @@ export function Switch(props: {
   const small = () => props.size === 'sm';
   return (
     // Disabled looks the same, as before (it was only disabled for the moment a change is saved)
-    <label class={['relative inline-block shrink-0', small() ? 'h-6 w-[42px]' : 'h-7 w-[50px]', props.class]}>
+    <label class={['relative weak:inline-block shrink-0', small() ? 'h-6 w-[42px]' : 'h-7 w-[50px]', props.class]}>
       <input
         id={props.id}
         name={props.name}

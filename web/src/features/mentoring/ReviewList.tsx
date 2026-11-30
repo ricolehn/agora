@@ -1,11 +1,11 @@
 // Review of the mentor applications (mentoring managers): filter by status, approve or reject.
-import { For, Match, Show, Switch } from 'solid-js';
+import { Errored, For, Loading, Show, isPending } from 'solid-js';
 import { t, uiLocale } from '../../app/i18n';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { Icon } from '../../ui/Icon';
 import { Select } from '../../ui/form';
-import { changeReviewFilter, loadMentoringReviewList, review, reviewFilter, setMentorStatus, type Mentor, type ReviewFilter } from './store';
+import { refreshReview, reviewFilter, reviewList, setMentorStatus, setReviewFilter, type Mentor, type ReviewFilter } from './store';
 
 // Tint, text key and English text of each status
 const STATUS_STYLES: Record<string, [string, string, string]> = {
@@ -15,57 +15,53 @@ const STATUS_STYLES: Record<string, [string, string, string]> = {
 };
 
 export function ReviewList() {
-  const emptyStatus = () => {
-    const shown = review();
-    return shown.state === 'empty' ? shown.status : null;
-  };
-  const applications = () => {
-    const shown = review();
-    return shown.state === 'list' ? shown.list : null;
-  };
+  const loadingText = () => <div class="p-5 text-center text-text-secondary">{t('mentoring_review_loading', 'Loading applications...')}</div>;
   return (
-    <Card class="!rounded-[18px] !border-border-light" bodyClass="p-0">
+    <Card class="rounded-[18px] border-border-light" bodyClass="p-0">
       <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-[18px]">
-        <div class="flex items-center gap-2 text-[1.05rem] font-bold">
+        <div class="flex items-center gap-2 text-105 font-bold">
           <Icon name="shield" size={20} />
           <span>{t('mentoring_review_title', 'Review Mentor Applications')}</span>
         </div>
         <div class="flex items-center gap-2">
           <Select
             id="mentor-review-filter"
-            class="!w-auto !px-3 !py-[5px] !text-[0.85rem]"
+            class="w-auto px-3 py-[5px] text-85"
             value={reviewFilter()}
-            onChange={e => changeReviewFilter(e.currentTarget.value as ReviewFilter)}
+            onChange={e => setReviewFilter(e.currentTarget.value as ReviewFilter)}
           >
             <option value="pending">{t('mentoring_filter_pending', 'Pending')}</option>
             <option value="approved">{t('mentoring_filter_approved', 'Approved')}</option>
             <option value="rejected">{t('mentoring_filter_rejected', 'Rejected')}</option>
             <option value="all">{t('mentoring_filter_all', 'All')}</option>
           </Select>
-          <Button variant="secondary" size="small" onClick={() => void loadMentoringReviewList()}>
+          <Button variant="secondary" size="small" onClick={() => void refreshReview()}>
             {t('mentoring_btn_refresh', 'Refresh')}
           </Button>
         </div>
       </div>
       <div id="mentoring-review-list" class="p-4">
-        <Switch>
-          <Match when={review().state === 'loading'}>
-            <div class="p-5 text-center text-text-secondary">{t('mentoring_review_loading', 'Loading applications...')}</div>
-          </Match>
-          <Match when={review().state === 'failed'}>
-            <div class="p-5 text-center text-danger">{t('mentoring_review_load_error', 'Failed to load applications.')}</div>
-          </Match>
-          <Match when={emptyStatus()}>
-            {status => (
-              <div class="p-[30px] text-center text-text-secondary">
-                {t('mentoring_review_none', 'No applications with status "{status}" found.', { status: t(`mentoring_filter_${status()}`, status()) })}
-              </div>
-            )}
-          </Match>
-          <Match when={applications()}>
-            {list => <For each={list()} keyed={mentor => mentor.id}>{mentor => <Application mentor={mentor()} />}</For>}
-          </Match>
-        </Switch>
+        {/* A failed load says so ("Refresh" asks again); another filter shows "Loading" until its applications are there */}
+        <Errored fallback={<div class="p-5 text-center text-danger">{t('mentoring_review_load_error', 'Failed to load applications.')}</div>}>
+          <Loading fallback={loadingText()}>
+            <Show when={!isPending(() => reviewList())} fallback={loadingText()}>
+              <Show
+                when={reviewList().list.length}
+                fallback={
+                  <div class="p-[30px] text-center text-text-secondary">
+                    {t('mentoring_review_none', 'No applications with status "{status}" found.', {
+                      status: t(`mentoring_filter_${reviewList().status}`, reviewList().status)
+                    })}
+                  </div>
+                }
+              >
+                <For each={reviewList().list} keyed={mentor => mentor.id}>
+                  {mentor => <Application mentor={mentor()} />}
+                </For>
+              </Show>
+            </Show>
+          </Loading>
+        </Errored>
       </div>
     </Card>
   );
@@ -78,14 +74,14 @@ function Application(props: { mentor: Mentor }) {
   const submitted = () =>
     props.mentor.created ? new Date(props.mentor.created).toLocaleDateString(uiLocale(), { year: 'numeric', month: 'short', day: 'numeric' }) : '';
   return (
-    <Card class="mb-3 !rounded-xl !border-border" bodyClass="p-4">
+    <Card class="mb-3 rounded-xl border-border" bodyClass="p-4">
       <div class="mb-2.5 flex flex-wrap items-start justify-between gap-2.5">
         <div>
-          <div class="flex items-center gap-2 text-[1.05rem] font-bold">
+          <div class="flex items-center gap-2 text-105 font-bold">
             <span>{props.mentor.name || props.mentor.mentorName || t('mentoring_applicant_fallback', 'Applicant')}</span>
-            <span class={['rounded-full px-2 py-0.5 text-[0.75rem] font-bold', style()[0]]}>{t(style()[1], style()[2])}</span>
+            <span class={['rounded-full px-2 py-0.5 text-75 font-bold', style()[0]]}>{t(style()[1], style()[2])}</span>
           </div>
-          <div class="mt-0.5 text-[0.85rem] text-text-secondary">
+          <div class="mt-0.5 text-85 text-text-secondary">
             {email() ? `${email()} • ` : ''}
             {t('mentoring_review_submitted', 'Submitted: {date} • Capacity: max. {max} mentees', { date: submitted(), max: props.mentor.max_mentees || 3 })}
           </div>
@@ -97,14 +93,14 @@ function Application(props: { mentor: Mentor }) {
             </Button>
           </Show>
           <Show when={status() !== 'rejected'}>
-            <Button variant="secondary" size="small" class="!text-danger" onClick={() => void setMentorStatus(props.mentor.id, 'rejected')}>
+            <Button variant="secondary" size="small" class="text-danger" onClick={() => void setMentorStatus(props.mentor.id, 'rejected')}>
               {t('mentoring_btn_reject', '✗ Reject')}
             </Button>
           </Show>
         </div>
       </div>
-      <div class="rounded-lg bg-surface-alt px-3.5 py-3 text-[0.92rem] leading-normal">
-        <div class="mb-1 text-[0.8rem] font-semibold uppercase tracking-[0.5px] text-text-secondary">{t('mentoring_review_bio_label', 'About me / Self-description:')}</div>
+      <div class="rounded-lg bg-surface-alt px-3.5 py-3 text-92 leading-normal">
+        <div class="mb-1 text-80 font-semibold uppercase tracking-[0.5px] text-text-secondary">{t('mentoring_review_bio_label', 'About me / Self-description:')}</div>
         {props.mentor.bio || t('mentoring_no_bio', 'No description provided.')}
       </div>
     </Card>

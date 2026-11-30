@@ -1,14 +1,13 @@
 // The financial report (export-report-modal): all bookings are loaded when it opens; what goes into the report (a year,
 // a period, one member, hand-picked bookings) and how detailed it is decide the A4 preview, which becomes the PDF.
 import { createSignal } from 'solid-js';
-import { flushNow } from '../../../app/flush';
-import { api } from '../../../app/api';
+import { apiJson } from '../../../app/api';
 import { findPerson, people, sumAmounts, type Person } from '../../../app/data';
 import { formatDateFast, t } from '../../../app/i18n';
 import { openModal } from '../../../app/modals';
 import { showToast } from '../../../app/toast';
 import { getTodayStr } from '../../../app/util';
-import type { Transaction } from './state';
+import type { Transaction, TransactionPage } from './state';
 
 export type ReportType = 'annual' | 'custom' | 'person' | 'manual';
 export type ReportTier = 'compact' | 'standard' | 'detailed';
@@ -49,30 +48,26 @@ export const bookingsCount = (count: number) =>
 
 export function setReportType(type: ReportType) {
   setReportTypeSignal(type);
-  flushNow();
 }
 export function setReportTier(tier: ReportTier) {
   setReportTierSignal(tier);
-  flushNow();
 }
 export function toggleReportTransaction(key: string) {
-  const next = new Set(selectedKeys());
-  if (!next.delete(key)) next.add(key);
-  setSelectedKeys(next);
-  flushNow();
+  setSelectedKeys(keys => {
+    const next = new Set(keys);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
 }
 
 /** Loads every booking (page by page) and opens the report as an annual overview of the latest year. */
 export async function openExportReport() {
   setReportStatus('loading');
-  flushNow();
   openModal('export-report-modal');
   try {
     let all: Transaction[] = [];
     for (let page = 1, totalPages = 1; page <= totalPages; page++) {
-      const res = await api(`/transactions?page=${page}&perPage=500`);
-      if (!res.ok) throw new Error('Failed to fetch transactions');
-      const data = await res.json();
+      const data = await apiJson<TransactionPage>(`/transactions?page=${page}&perPage=500`);
       all = all.concat(data.items || []);
       totalPages = data.totalPages || 1;
     }
@@ -95,7 +90,6 @@ export async function openExportReport() {
     console.error('Could not load the report transactions:', err);
     setReportStatus('error');
   }
-  flushNow();
 }
 
 const inDateRange = (tx: Transaction, from: string, to: string) => {
@@ -163,8 +157,7 @@ export function reportTotals(filtered: Transaction[]) {
 export async function downloadReportPdf(element: HTMLElement | undefined, appName: string) {
   if (!element) return;
   setGenerating(true);
-  flushNow();
-  let html2pdf: any = null;
+  let html2pdf: typeof import('html2pdf.js').default | null = null;
   try {
     ({ default: html2pdf } = await import('html2pdf.js'));
   } catch (err) {

@@ -2,10 +2,11 @@
 // Same rules as GET /api/events (own events and those of their target groups), the duty roster and the
 // order of service only where the person may see them (canUserAccessEventDutyPlan), no attendee names.
 const { listEvents, listEventRegistrations, listEventGuests, listEventDuties, listUserRecords, listGroupRecords } = require('./pocketbase');
-const { userMatchesTargetGroups, canUserAccessEventDutyPlan } = require('./eventAccess');
+const { seesEvent, canEditEvent, canUserAccessEventDutyPlan } = require('./eventAccess');
 const { createItemStore } = require('./itemStore');
 const { seatCounts } = require('./eventSeats');
 const { toDateStr } = require('./utils/date');
+const { fullName } = require('./utils/names');
 
 const programStore = createItemStore('event_programs');
 const songStore = createItemStore('songs');
@@ -33,7 +34,6 @@ const addDays = (date, days) => {
 async function buildEventContext(appConfig, user) {
   if (!user) return [];
   const uid = user.uid || user.id;
-  const canManage = user.canManageEvents === true || (Array.isArray(user.permissions) && user.permissions.includes('manage_events'));
   const from = addDays(new Date(), -PAST_DAYS);
   const until = addDays(new Date(), FUTURE_DAYS);
 
@@ -45,11 +45,11 @@ async function buildEventContext(appConfig, user) {
     listUserRecords(appConfig).catch(() => []),
     listGroupRecords(appConfig).catch(() => [])
   ]);
-  const nameOf = new Map(users.map((u) => [u.id, u.name || `${u.firstName || ''} ${u.lastName || ''}`.trim() || '']));
+  const nameOf = new Map(users.map((u) => [u.id, fullName(u)]));
   const groupMap = new Map(groups.map((g) => [g.id, g.name]));
 
   const visible = events
-    .filter((ev) => ev.createdBy === uid || userMatchesTargetGroups(user, ev.targetGroups))
+    .filter((ev) => seesEvent(user, ev))
     .filter((ev) => (ev.endDate || ev.date || '') >= from && (ev.date || '') <= until)
     .slice(0, MAX_EVENTS);
 
@@ -106,7 +106,7 @@ async function buildEventContext(appConfig, user) {
         }));
       }
     }
-    if (ev.createdBy === uid || canManage) entry.canEdit = true;
+    if (canEditEvent(user, ev)) entry.canEdit = true;
     result.push(entry);
   }
   return result;

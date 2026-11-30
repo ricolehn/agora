@@ -18,11 +18,11 @@ const eventsStore = require('./db/stores/events');
 const { listGroupRecords, listUserRecords } = require('./pocketbase');
 const { seatCounts } = require('./eventSeats');
 const { canUserAccessEventDutyPlan } = require('./eventAccess');
+const { can } = require('./permissions');
 const { plainText } = require('./eventContext');
-const { toDateStr } = require('./utils/date');
+const { toDateStr, currentDay } = require('./utils/date');
+const { fullName } = require('./utils/names');
 
-/** May [user] see the finances (the rule of the AI chat: viewing or managing them). */
-const seesFinances = (user) => user?.canViewFinances === true || user?.canManageFinances === true;
 
 // --- Reading the model's arguments ----------------------------------------------------------------------------------
 
@@ -293,7 +293,7 @@ function paymentPattern(payments, start, end) {
 const span = (start, end) => `${start || '?'}–${end || ''}`;
 
 async function membersLookup(args, user, limits) {
-  const today = toDateStr(new Date());
+  const today = currentDay();
   const from = dayFrom(args.from);
   const to = dayTo(args.to);
   const until = to && to < today ? to : today;
@@ -377,7 +377,7 @@ async function eventsLookup(args, user, limits) {
   const guestsOf = byEvent(guests);
   const dutiesOf = byEvent(duties);
   const groupMap = new Map(groups.map((group) => [group.id, group.name]));
-  const nameOf = new Map(users.map((account) => [account.id, account.name || `${account.firstName || ''} ${account.lastName || ''}`.trim()]));
+  const nameOf = new Map(users.map((account) => [account.id, fullName(account)]));
 
   const entries = events
     .filter((event) => !title.length || matchesAny(fold(event.title), title))
@@ -571,7 +571,7 @@ const TOOLS = {
 };
 
 /** May [user] use the lookup [name] (asked again before every call: permissions can change during a question). */
-const mayUse = (name, user) => Boolean(TOOLS[name]) && (!TOOLS[name].finance || seesFinances(user));
+const mayUse = (name, user) => Boolean(TOOLS[name]) && (!TOOLS[name].finance || can(user, 'view_finances'));
 
 /** The tool definitions for a question of [user]: only the lookups they may use. */
 const aiToolDefinitions = (user) => Object.keys(TOOLS).filter((name) => mayUse(name, user)).map((name) => TOOLS[name].definition);
@@ -647,4 +647,4 @@ function foundIn(text) {
   return { count: total[unit], unit, ...(Number.isFinite(total.eur) ? { eur: total.eur } : {}), ...(result.cut ? { cut: true } : {}) };
 }
 
-module.exports = { aiToolDefinitions, runAiTool, describeLookup, foundIn, seesFinances, AI_TOOL_NAMES: Object.keys(TOOLS) };
+module.exports = { aiToolDefinitions, runAiTool, describeLookup, foundIn, AI_TOOL_NAMES: Object.keys(TOOLS) };

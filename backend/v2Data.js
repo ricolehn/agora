@@ -1,12 +1,14 @@
 // The data API v2 reads (routes/v2.js), in its shapes - record ids, money in whole cents, days as 'YYYY-MM-DD',
 // moments as ISO 8601 (UTC) - with the permissions of the old API (v1). The AI assistant's lookups (aiTools.js) read
 // through the same functions, so both always see the same data under the same rules.
-const { context, userMatchesTargetGroups } = require('./context');
+const { context } = require('./context');
+const { seesEvent } = require('./eventAccess');
+const { can } = require('./permissions');
 const client = require('./db/client');
 const finance = require('./db/stores/finance');
 const eventsStore = require('./db/stores/events');
 const { toCents, amountValue } = require('./db/codec');
-const { toDateStr } = require('./utils/date');
+const { toDateStr, currentDay } = require('./utils/date');
 const { receiptNames } = require('./v2/http');
 const { isBookedOut } = require('./eventSeats');
 
@@ -21,7 +23,6 @@ const sumCents = (rows) => rows.reduce((sum, row) => sum + (Number.isSafeInteger
 const isoOf = (stored) => (stored ? new Date(String(stored).replace(' ', 'T')).toISOString() : null);
 const isoFromMillis = (value) => (Number.isFinite(value) && value > 0 && value <= 8.64e15 ? new Date(value).toISOString() : null);
 const uidOf = (user) => user.uid || user.id;
-const canViewFinances = (user) => user.canViewFinances === true;
 
 // --- Finance ------------------------------------------------------------------------------------------------------
 
@@ -96,7 +97,7 @@ const standingOrderOf = (order) => ({
 // Who may see which member: those with finance rights all of them, everyone else their own. The members come from
 // the books' memo (stores/finance.js: every member with its rows, kept up to date with every save) - read only here;
 // the orphans (payments of a member that never had a record) are not in it
-const visibleTo = (user) => ({ row }) => canViewFinances(user) || row.user === uidOf(user);
+const visibleTo = (user) => ({ row }) => can(user, 'view_finances') || row.user === uidOf(user);
 
 /** The members [user] may see: [{ row, person, payments }] (read only). */
 async function membersFor(user) {
@@ -176,7 +177,7 @@ const LIST_READS = {
  * expenses - SQLite works the view out anew for every question, a few hundred milliseconds after every booking.
  */
 let moneyKept = null;
-async function moneyBooks(today = toDateStr(new Date())) {
+async function moneyBooks(today = currentDay()) {
   // Kept until anything is written, the members are read anew or the day changes
   const writes = client.writeGeneration();
   const members = await finance.membersReadOnly(context.appConfig);
@@ -316,9 +317,6 @@ const eventOf = (event, counts, mine) => ({
   shareToken: event.isPublic === true && event.publicToken ? event.publicToken : null
 });
 
-/** May [user] see [event] in the calendar: their own events and those of their target groups (as GET /api/events). */
-const seesEvent = (user, event) => event.createdBy === uidOf(user) || userMatchesTargetGroups(user, event.targetGroups);
-
 /** The events [user] sees in the calendar, taking place between the days [from] and [to] (both optional). */
 async function visibleEvents(user, { from, to } = {}) {
   const filters = [];
@@ -358,7 +356,6 @@ module.exports = {
   isoOf,
   isoFromMillis,
   uidOf,
-  canViewFinances,
   memberOf,
   paymentOf,
   statusPeriodOf,
@@ -375,7 +372,6 @@ module.exports = {
   financeChangesPage,
   messagesPage,
   eventOf,
-  seesEvent,
   visibleEvents,
   seatsOf
 };

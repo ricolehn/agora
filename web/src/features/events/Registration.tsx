@@ -1,17 +1,19 @@
 // The registration card of the event page: places taken (and the minimum), my status or the register button, and
 // the participants (removable by those who may edit the event; guests without an account are marked).
 import type { JSX } from '@solidjs/web';
-import { For, Show, createEffect, createSignal } from 'solid-js';
-import { api } from '../../app/api';
+import { For, Show, createDeferred } from 'solid-js';
+import { apiJson } from '../../app/api';
 import { t } from '../../app/i18n';
 import { confirmAction } from '../../app/toast';
 import { Avatar } from '../../ui/Avatar';
 import { Button } from '../../ui/Button';
+import { ProgressBar } from '../../ui/feedback';
 import { Icon, type IconName } from '../../ui/Icon';
 import { eventAction, isEventPast, toggleEventRegistration, type AppEvent } from './store';
+import type { Attendee, AttendeeList, EventFacts } from './types';
 
 /** "1 of 2 places taken · 1 free · 3 more needed (min. 4)" (members and guests count alike). */
-export function capacityText(ev: AppEvent) {
+export function capacityText(ev: EventFacts) {
   const max = ev.maxParticipants || 0;
   const count = ev.registeredCount || 0;
   const min = ev.minParticipants || 0;
@@ -30,18 +32,17 @@ export function capacityText(ev: AppEvent) {
 }
 
 /** The bar of places taken (only with a maximum). */
-export function CapacityBar(props: { event: AppEvent }) {
+export function CapacityBar(props: { event: EventFacts }) {
   const max = () => props.event.maxParticipants || 0;
   const count = () => props.event.registeredCount || 0;
   const full = () => max() > 0 && count() >= max();
   return (
     <Show when={max() > 0}>
-      <div class="mt-3 h-1.5 overflow-hidden rounded-full border border-border-light bg-surface-alt">
-        <div
-          class={['h-full rounded-full transition-[width] duration-300 ease-[ease]', full() ? 'bg-[linear-gradient(90deg,#f59e0b_0%,#ef4444_100%)]' : 'bg-gradient-primary']}
-          style={{ width: `${Math.min(100, Math.round((count() / max()) * 100))}%` }}
-        />
-      </div>
+      <ProgressBar
+        class="mt-3 border border-border-light"
+        fill={full() ? 'bg-[linear-gradient(90deg,#f59e0b_0%,#ef4444_100%)]' : undefined}
+        percent={(count() / max()) * 100}
+      />
     </Show>
   );
 }
@@ -59,8 +60,8 @@ export function RegBanner(props: { kind: keyof typeof BANNER; icon: IconName; ti
       <span class={['flex size-[30px] shrink-0 items-center justify-center rounded-full text-white', BANNER[props.kind].icon]}>
         <Icon name={props.icon} size={16} strokeWidth={2.5} />
       </span>
-      <div class="flex min-w-0 flex-1 flex-col text-[0.8rem] text-text-secondary">
-        <strong class="text-[0.92rem] font-bold text-text">{props.title}</strong>
+      <div class="flex min-w-0 flex-1 flex-col text-80 text-text-secondary">
+        <strong class="text-92 font-bold text-text">{props.title}</strong>
         <Show when={props.sub}>
           <span>{props.sub}</span>
         </Show>
@@ -75,7 +76,7 @@ export function RegBannerAction(props: { onClick: () => void; children: JSX.Elem
   return (
     <button
       type="button"
-      class="cursor-pointer rounded-lg border-0 bg-transparent px-1.5 py-2 text-[0.84rem] font-bold text-text-secondary hover:bg-[rgba(239,68,68,0.08)] hover:text-danger"
+      class="cursor-pointer rounded-lg border-0 bg-transparent px-1.5 py-2 text-85 font-bold text-text-secondary hover:bg-[rgba(239,68,68,0.08)] hover:text-danger"
       onClick={() => props.onClick()}
     >
       {props.children}
@@ -83,27 +84,8 @@ export function RegBannerAction(props: { onClick: () => void; children: JSX.Elem
   );
 }
 
-// --- Participants (loaded for the open event; every refresh of the event loads them again) ---
-interface Attendees {
-  eventId: string;
-  registered: any[];
-  waitlist: any[];
-}
-const [attendees, setAttendees] = createSignal<Attendees | null>(null);
-let attendeesLoad = 0;
-
-async function loadEventAttendees(eventId: string) {
-  const load = ++attendeesLoad;
-  try {
-    const res = await api(`/events/${eventId}/attendees`);
-    if (!res.ok || load !== attendeesLoad) return;
-    const data = await res.json();
-    if (load !== attendeesLoad) return;
-    setAttendees({ eventId, registered: data.registered || [], waitlist: data.waitlist || [] });
-  } catch (err) {
-    console.warn('Failed to load event attendees:', err);
-  }
-}
+// --- Participants ---
+type Attendees = Pick<AttendeeList, 'eventId' | 'registered' | 'waitlist'>;
 
 async function removeEventAttendee(eventId: string, userId: string) {
   if (!confirmAction(t('events_attendee_remove_confirm', 'Do you really want to remove this participant from the list?'))) return;
@@ -115,7 +97,9 @@ async function removeEventAttendee(eventId: string, userId: string) {
   });
 }
 
-function AttendeeRow(props: { event: AppEvent; attendee: any; waiting: boolean }) {
+const ageText = (age: number | undefined) => (age !== undefined && Number.isFinite(age) ? ` · ${t('events_attendee_age', 'Age {age}', { age })}` : '');
+
+function AttendeeRow(props: { event: AppEvent; attendee: Attendee; waiting: boolean }) {
   const att = () => props.attendee;
   return (
     <div class="flex items-center gap-2.5 px-0.5 py-1.5">
@@ -123,25 +107,25 @@ function AttendeeRow(props: { event: AppEvent; attendee: any; waiting: boolean }
         uid={att().guest ? null : att().userId}
         name={att().name}
         size={32}
-        initialsClass="text-[0.72rem]"
-        class={props.waiting ? '!bg-[rgba(245,158,11,0.15)] !bg-none' : undefined}
+        initialsClass="text-72"
+        class={props.waiting ? 'bg-[rgba(245,158,11,0.15)] bg-none' : undefined}
       />
       <Show
         when={att().guest}
-        fallback={<span class="min-w-0 flex-1 truncate text-[0.9rem] font-semibold text-text">{att().name}</span>}
+        fallback={<span class="min-w-0 flex-1 truncate text-90 font-semibold text-text">{att().name}</span>}
       >
         {/* Guests signed up without an account (shared link): marked; the e-mail address and age only reach editors */}
         <span class="flex min-w-0 flex-1 flex-col gap-px">
-          <span class="truncate text-[0.9rem] font-semibold text-text">
+          <span class="truncate text-90 font-semibold text-text">
             {att().name}{' '}
-            <span class="ml-1 inline-block rounded-full bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] px-[7px] py-px align-[1px] text-[0.66rem] font-extrabold uppercase tracking-[0.04em] text-primary-dark dark:text-primary">
+            <span class="ml-1 inline-block rounded-full bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] px-[7px] py-px align-[1px] text-66 font-extrabold uppercase tracking-[0.04em] text-primary-dark dark:text-primary">
               {t('events_attendee_guest', 'Guest')}
             </span>
           </span>
           <Show when={att().email}>
-            <span class="truncate text-[0.76rem] font-medium text-text-secondary">
+            <span class="truncate text-75 font-medium text-text-secondary">
               <a href={`mailto:${att().email}`} class="text-inherit underline">{att().email}</a>
-              {Number.isFinite(att().age) ? ` · ${t('events_attendee_age', 'Age {age}', { age: att().age })}` : ''}
+              {ageText(att().age)}
             </span>
           </Show>
         </span>
@@ -161,8 +145,8 @@ function AttendeeRow(props: { event: AppEvent; attendee: any; waiting: boolean }
   );
 }
 
-function AttendeesList(props: { event: AppEvent }) {
-  const list = () => (attendees()?.eventId === props.event.id ? attendees() : null);
+function AttendeesList(props: { event: AppEvent; attendees: Attendees | null }) {
+  const list = () => (props.attendees?.eventId === props.event.id ? props.attendees : null);
   const registered = () => list()?.registered || [];
   const waitlist = () => list()?.waitlist || [];
   const stack = () => registered().slice(0, 5);
@@ -172,19 +156,19 @@ function AttendeesList(props: { event: AppEvent }) {
         <Show when={stack().length}>
           <div class="flex items-center pl-1.5">
             <For each={stack()} keyed={att => att.userId}>
-              {att => <Avatar uid={att().guest ? null : att().userId} name={att().name} size={28} initialsClass="text-[0.65rem]" class="-ml-1.5 border-2 border-surface" />}
+              {att => <Avatar uid={att().guest ? null : att().userId} name={att().name} size={28} initialsClass="text-66" class="-ml-1.5 border-2 border-surface" />}
             </For>
             <Show when={registered().length > stack().length}>
-              <span class="-ml-1.5 inline-flex h-7 min-w-7 items-center justify-center rounded-full border-2 border-surface bg-surface-alt px-1.5 text-[0.7rem] font-extrabold text-text-secondary">
+              <span class="-ml-1.5 inline-flex h-7 min-w-7 items-center justify-center rounded-full border-2 border-surface bg-surface-alt px-1.5 text-70 font-extrabold text-text-secondary">
                 +{registered().length - stack().length}
               </span>
             </Show>
           </div>
         </Show>
-        <span class="inline-flex min-w-0 flex-1 items-center gap-2 text-[0.9rem] font-bold text-text">
+        <span class="inline-flex min-w-0 flex-1 items-center gap-2 text-90 font-bold text-text">
           <span>{list() && !registered().length ? t('events_attendees_none', 'Nobody registered yet') : t('events_attendees', 'Participants')}</span>
           <Show when={registered().length}>
-            <span class="inline-flex h-5 min-w-[22px] items-center justify-center rounded-full border border-border-light bg-surface-alt px-[7px] text-[0.72rem] font-extrabold text-text-secondary">
+            <span class="inline-flex h-5 min-w-[22px] items-center justify-center rounded-full border border-border-light bg-surface-alt px-[7px] text-72 font-extrabold text-text-secondary">
               {registered().length}
             </span>
           </Show>
@@ -196,13 +180,13 @@ function AttendeesList(props: { event: AppEvent }) {
       <div class="flex flex-col pt-2">
         <Show
           when={registered().length || waitlist().length}
-          fallback={<div class="px-0.5 py-2 text-[0.84rem] text-text-secondary">{t('events_attendees_empty', 'As soon as someone registers, they will appear here.')}</div>}
+          fallback={<div class="px-0.5 py-2 text-85 text-text-secondary">{t('events_attendees_empty', 'As soon as someone registers, they will appear here.')}</div>}
         >
           <For each={registered()} keyed={att => att.userId}>
             {att => <AttendeeRow event={props.event} attendee={att()} waiting={false} />}
           </For>
           <Show when={waitlist().length}>
-            <div class="mx-0.5 mb-0.5 mt-2.5 text-[0.72rem] font-extrabold uppercase tracking-[0.6px] text-[#d97706]">
+            <div class="mx-0.5 mb-0.5 mt-2.5 text-72 font-extrabold uppercase tracking-[0.6px] text-[#d97706]">
               {t('home_waitlist', 'Waiting list')} · {waitlist().length}
             </div>
             <For each={waitlist()} keyed={att => att.userId}>
@@ -272,7 +256,7 @@ function RegistrationAction(props: { event: AppEvent }) {
 }
 
 /** The card head: symbol, "Registration", the places (also the guests' page uses it). */
-export function RegistrationHead(props: { event: AppEvent }) {
+export function RegistrationHead(props: { event: EventFacts }) {
   return (
     <>
       <div class="flex min-w-0 items-center gap-3">
@@ -280,8 +264,8 @@ export function RegistrationHead(props: { event: AppEvent }) {
           <Icon name="users" size={18} />
         </div>
         <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span class="text-[1rem] font-extrabold text-text">{t('events_registration', 'Registration')}</span>
-          <span class="text-[0.82rem] text-text-secondary">{capacityText(props.event)}</span>
+          <span class="text-100 font-extrabold text-text">{t('events_registration', 'Registration')}</span>
+          <span class="text-82 text-text-secondary">{capacityText(props.event)}</span>
         </div>
       </div>
       <CapacityBar event={props.event} />
@@ -290,16 +274,27 @@ export function RegistrationHead(props: { event: AppEvent }) {
 }
 
 export function RegistrationCard(props: { event: AppEvent }) {
-  // Every state of the event (a registration, a live update) loads the participants again
-  createEffect(
-    () => props.event,
-    ev => void loadEventAttendees(ev.id)
+  // The participants of the event, asked again with every state of it (a registration, a live update): an older
+  // answer never replaces a newer one, and nothing waits for them (none until the first answer; a failed load keeps
+  // the last ones)
+  const attendees = createDeferred<Attendees | null>(
+    async previous => {
+      const eventId = props.event.id;
+      try {
+        const data = await apiJson<Partial<AttendeeList>>(`/events/${eventId}/attendees`);
+        return { eventId, registered: data.registered || [], waitlist: data.waitlist || [] };
+      } catch (err) {
+        console.warn('Failed to load event attendees:', err);
+        return previous ?? null;
+      }
+    },
+    { loadingValue: null }
   );
   return (
     <div class="rounded-[20px] border border-border-light bg-surface px-4 py-3.5 shadow-card">
       <RegistrationHead event={props.event} />
       <RegistrationAction event={props.event} />
-      <AttendeesList event={props.event} />
+      <AttendeesList event={props.event} attendees={attendees()} />
     </div>
   );
 }

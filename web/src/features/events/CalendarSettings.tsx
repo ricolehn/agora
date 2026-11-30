@@ -1,7 +1,7 @@
 // Settings page "Calendar": the personal calendar feed (WebCal / iCal) with my appointments and duties - copy it,
 // subscribe on this device or in Google Calendar, download it, or renew the link.
 import { createSignal, onSettled } from 'solid-js';
-import { api } from '../../app/api';
+import { apiJson, errorMessage, errorStatus } from '../../app/api';
 import { t } from '../../app/i18n';
 import { confirmAction, showToast } from '../../app/toast';
 import { copyText } from '../../app/util';
@@ -22,8 +22,9 @@ const [feedUrl, setFeedUrl] = createSignal('');
 async function fetchFeed(force = false): Promise<CalendarFeed> {
   if (cachedFeed && !force) return cachedFeed;
   try {
-    const res = await api('/user/calendar-feed');
-    if (res.ok) return (cachedFeed = await res.json());
+    const feed = await apiJson<CalendarFeed>('/user/calendar-feed');
+    cachedFeed = feed;
+    return feed;
   } catch (err) {
     console.warn('Failed to load personal calendar feed:', err);
   }
@@ -45,13 +46,12 @@ async function personalFeedUrl() {
 async function resetFeedToken() {
   if (!confirmAction(t('calendar_sub_reset_confirm', 'Do you really want to generate a new calendar link? Your previous calendar link will stop working and you will have to subscribe to the calendar again in your apps.'))) return;
   try {
-    const res = await api('/user/calendar-feed/reset', 'POST');
-    if (!res.ok) return showToast(t('calendar_sub_reset_error', 'Failed to reset the link'), 'error');
-    cachedFeed = await res.json();
+    cachedFeed = await apiJson<CalendarFeed>('/user/calendar-feed/reset', 'POST', undefined, t('calendar_sub_reset_error', 'Failed to reset the link'));
     await loadFeed(true);
     showToast(t('calendar_sub_reset_success', 'New calendar link successfully generated!'), 'success');
-  } catch {
-    showToast(t('calendar_sub_reset_network_error', 'Connection error while resetting'), 'error');
+  } catch (err) {
+    // The server's answer when it refused, else the connection
+    showToast(errorStatus(err) ? errorMessage(err) : t('calendar_sub_reset_network_error', 'Connection error while resetting'), 'error');
   }
 }
 
@@ -72,12 +72,12 @@ export function CalendarSettings() {
   // ".ics" and "Renew link" side by side
   return (
     <Card bodyClass="pt-5">
-      <p class="mb-3 text-[0.84rem] text-text-secondary">
+      <p class="mb-3 text-85 text-text-secondary">
         {t('calendar_sub_desc_short', 'Sync your appointments and duties automatically with Apple Calendar, Google Calendar or Outlook.')}
       </p>
       <Field label={t('calendar_sub_feed_url', 'Personal iCal link')} for="user-cal-feed-url" class="mb-3">
         <div class="flex gap-2">
-          <Input ref={field} id="user-cal-feed-url" type="text" readonly value={feedUrl()} class="font-[monospace] !text-[0.8rem]" />
+          <Input ref={field} id="user-cal-feed-url" type="text" readonly value={feedUrl()} class="font-[monospace] text-80" />
           <Button variant="secondary" class="whitespace-nowrap" onClick={() => void copy()}>
             {t('copy_btn', 'Copy')}
           </Button>
@@ -97,7 +97,7 @@ export function CalendarSettings() {
         <Button variant="secondary" class="w-full" title={t('calendar_sub_btn_download', 'Download .ics file')} onClick={withUrl(url => window.open(url, '_blank', 'noopener'))}>
           .ics
         </Button>
-        <Button variant="ghost" size="small" class="w-full !text-[0.8rem] !text-text-secondary" onClick={() => void resetFeedToken()}>
+        <Button variant="ghost" size="small" class="w-full text-80 text-text-secondary" onClick={() => void resetFeedToken()}>
           {t('calendar_sub_btn_reset', 'Renew link')}
         </Button>
       </div>

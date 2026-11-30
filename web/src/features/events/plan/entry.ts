@@ -2,18 +2,19 @@
 // dialog) and when (during the event, or a place in the order of service). Everyone chosen is asked when saving; an
 // existing entry also shows its people with "remove".
 import { createMemo, createSignal } from 'solid-js';
-import { api, apiJson } from '../../../app/api';
-import { flushNow } from '../../../app/flush';
+import { apiJson, errorMessage } from '../../../app/api';
 import { groupList } from '../../../app/groups';
 import { t } from '../../../app/i18n';
 import { closeModal, openModal } from '../../../app/modals';
 import { confirmAction, showToast } from '../../../app/toast';
 import { normalizeSearch } from '../../../lib/songbook';
-import { loadSongs, songbookLoaded, songs } from '../../songbook/api';
+import { songbookReady, songs } from '../../songbook/api';
 import { appEvents, hasDutyAssignee, loadEventsData, type AppEvent } from '../store';
 import {
   PLAN_ENTRY_MODAL, addMinutes, itemTask, programItemTitle, programItems, programTimes, sameName, setProgramItems, type Duty, type ProgramItem
 } from './program';
+import type { Candidate, ProgramAnswer } from '../types';
+import type { Group } from '../../../app/types';
 
 export const PLAN_DURATIONS = [2, 5, 10, 15, 30];
 
@@ -82,8 +83,8 @@ export function openPlanEntry(ev: AppEvent, request: { mode: 'new' } | { mode: '
   setNote(item?.note || '');
   setWhoSearch('');
   setPickerOpen(false);
-  flushNow();
-  if (!songbookLoaded()) void loadSongs();
+  // The songs to choose from while typing
+  void songbookReady();
   void loadEventCandidates();
   openModal(PLAN_ENTRY_MODAL);
 }
@@ -129,8 +130,8 @@ export function keepPlanTask() {
 }
 
 // --- Who: people and groups in one list; people get a request, groups are set ---
-const [candidates, setCandidates] = createSignal<any[] | null>(null);
-const [candidateGroups, setCandidateGroups] = createSignal<any[]>([]);
+const [candidates, setCandidates] = createSignal<Candidate[] | null>(null);
+const [candidateGroups, setCandidateGroups] = createSignal<Pick<Group, 'id' | 'name'>[]>([]);
 const [candidatesLoading, setCandidatesLoading] = createSignal(false);
 export { candidatesLoading };
 let candidatesRequest: Promise<void> | null = null;
@@ -140,12 +141,10 @@ function loadEventCandidates(): Promise<void> {
   candidatesRequest ??= (async () => {
     setCandidatesLoading(true);
     try {
-      const res = await api('/events/candidates');
-      if (res.ok) {
-        const data = await res.json();
-        setCandidates(Array.isArray(data) ? data : data.candidates || []);
-        setCandidateGroups(Array.isArray(data) ? [] : data.groups || []);
-      }
+      // (Earlier servers answered with the list of people alone)
+      const data = await apiJson<Candidate[] | { candidates?: Candidate[]; groups?: Pick<Group, 'id' | 'name'>[] }>('/events/candidates');
+      setCandidates(Array.isArray(data) ? data : data.candidates || []);
+      setCandidateGroups(Array.isArray(data) ? [] : data.groups || []);
     } catch (err) {
       console.warn('Failed to fetch event candidates:', err);
     } finally {
@@ -181,7 +180,7 @@ export const whoOptions = createMemo((): WhoOption[] => {
   const chosen = new Set(current.assignees.map(a => assigneeKey(a.data)));
   const people = (candidates() || []).map(c => {
     const label: string = c.name || c.email || t('events_member_fallback', 'Member');
-    return { key: `u:${c.id}`, data: { targetUserId: c.id, sendEmail: true }, label, search: [label, term ? c.email : ''], sub: t('plan_who_person', 'Gets a request'), group: false };
+    return { key: `u:${c.id}`, data: { targetUserId: c.id, sendEmail: true }, label, search: [label, term ? c.email || '' : ''], sub: t('plan_who_person', 'Gets a request'), group: false };
   });
   const groups = (candidateGroups().length ? candidateGroups() : groupList()).map(g => {
     const label: string = g.name || g.id;
@@ -215,14 +214,13 @@ export async function removePlanPerson(dutyId: string) {
   const duty = ev?.duties?.find((d: Duty) => d.id === dutyId);
   if (!ev || !duty || !confirmAction(t('duty_remove_entry_confirm', 'Really remove this entry?'))) return;
   try {
-    const res = await api(`/events/duties/${dutyId}`, 'DELETE');
-    if (!res.ok) throw new Error(t('duty_remove_error', 'Failed to remove'));
+    await apiJson(`/events/duties/${dutyId}`, 'DELETE', undefined, t('duty_remove_error', 'Failed to remove'));
     // The task stays (empty) when its last person goes
-    if ((ev.duties || []).filter((d: Duty) => sameName(d.roleName, duty.roleName)).length === 1) await api(`/events/${ev.id}/duties`, 'POST', { roleName: duty.roleName });
+    if ((ev.duties || []).filter((d: Duty) => sameName(d.roleName, duty.roleName)).length === 1) await apiJson(`/events/${ev.id}/duties`, 'POST', { roleName: duty.roleName });
     // Fresh data in the list behind the dialog; the dialog stays open
     await loadEventsData();
-  } catch (err: any) {
-    showToast(err.message, 'error');
+  } catch (err) {
+    showToast(errorMessage(err), 'error');
   }
 }
 
@@ -292,7 +290,7 @@ async function askPlanPeople(ev: AppEvent, roleName: string, assignees: Assignee
 }
 
 async function saveProgram(ev: AppEvent, items: ProgramItem[]) {
-  const data = await apiJson(`/events/${encodeURIComponent(ev.id)}/program`, 'PUT', { items }, t('program_save_failed', 'The order of service could not be saved'));
+  const data = await apiJson<ProgramAnswer<ProgramItem>>(`/events/${encodeURIComponent(ev.id)}/program`, 'PUT', { items }, t('program_save_failed', 'The order of service could not be saved'));
   setProgramItems(ev.id, data.items || items);
 }
 
@@ -343,8 +341,8 @@ export async function savePlanEntry(): Promise<boolean> {
     closeModal(PLAN_ENTRY_MODAL, false, true);
     showToast(current.assignees.some(a => a.data.targetUserId) ? t('duty_request_sent', 'Duty request sent!') : t('plan_saved', 'Saved'));
     await loadEventsData();
-  } catch (err: any) {
-    showToast(err.message, 'error');
+  } catch (err) {
+    showToast(errorMessage(err), 'error');
   } finally {
     setSaving(false);
   }
@@ -361,13 +359,13 @@ export async function deletePlanEntry() {
   if (!confirmAction(t('plan_delete_confirm', 'Delete “{name}” with everyone asked for it?', { name: entryName }))) return;
   try {
     const duties = (ev.duties || []).filter((d: Duty) => current.role && sameName(d.roleName, current.role));
-    await Promise.all(duties.map((d: Duty) => api(`/events/duties/${d.id}`, 'DELETE')));
+    await Promise.all(duties.map((d: Duty) => apiJson(`/events/duties/${d.id}`, 'DELETE')));
     const next = items.filter(i => i.id !== item?.id && !(current.role && itemTask(i, [current.role])));
     if (next.length !== items.length) await saveProgram(ev, next);
     closeModal(PLAN_ENTRY_MODAL, false, true);
     showToast(t('plan_deleted', 'Entry deleted'), 'info');
     await loadEventsData();
-  } catch (err: any) {
-    showToast(err.message, 'error');
+  } catch (err) {
+    showToast(errorMessage(err), 'error');
   }
 }

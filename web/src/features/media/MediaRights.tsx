@@ -1,6 +1,6 @@
 // Folder rights (extended media rights): who may do what in a folder - all members always, other groups and single
 // people only when added - and every folder with rights of its own at a glance.
-import { For, Show, createSignal, onSettled } from 'solid-js';
+import { For, Show, createSignal, onFlush, onSettled } from 'solid-js';
 import { apiJson } from '../../app/api';
 import { loadMediaStatus, mediaStatus } from '../../app/data';
 import { t } from '../../app/i18n';
@@ -11,25 +11,18 @@ import { once } from '../../app/util';
 import { Input } from '../../ui/form';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Modal } from '../../ui/Modal';
-import { addableTargets, removableRow, rightsPayload, rightsRows } from '../../lib/media.js';
+import { Pill, Pills } from '../../ui/PillTabs';
+import {
+  addableTargets, removableRow, rightsPayload, rightsRows, type FolderRules, type RightsChoice, type RightsLevel, type RightsRow
+} from '../../lib/media';
 import { loadMediaFolder, mediaFolder, openMediaFolder } from './library';
 import { SheetFooter } from './SheetFooter';
-import { flushNow } from '../../app/flush';
 
 const RIGHTS_ID = 'media-rights-modal';
 const RULES_ID = 'media-rules-modal';
 
-type Level = '' | 'read' | 'write' | 'hide';
-interface Choice {
-  id: string;
-  name: string;
-  kind: 'all' | 'group' | 'person';
-}
-interface RightsRow extends Choice {
-  /** The folder's own level ('' = follows what comes from above). */
-  level: Level;
-  inherited: { level: Exclude<Level, ''>; from: string } | null;
-}
+type Level = RightsLevel;
+type Choice = RightsChoice;
 interface Rule {
   path: string;
   groups: Record<string, Exclude<Level, ''>>;
@@ -56,10 +49,9 @@ export async function openMediaRights(path = mediaFolder()) {
   if (!mediaStatus().canManage) return;
   await attempt(
     async () => {
-      const data = await apiJson<{ choices: Choice[]; folder: unknown }>(`/media/rules?path=${encodeURIComponent(path)}`);
-      setRights({ path, choices: data.choices, rows: rightsRows(data.choices, data.folder) as RightsRow[] });
+      const data = await apiJson<{ choices: Choice[]; folder: FolderRules }>(`/media/rules?path=${encodeURIComponent(path)}`);
+      setRights({ path, choices: data.choices, rows: rightsRows(data.choices, data.folder) });
       setAdding(false);
-      flushNow();
       openModal(RIGHTS_ID);
     },
     err => err?.message || t('media_rights_load_failed', 'The folder rights could not be loaded')
@@ -86,8 +78,8 @@ function addRow(id: string) {
   // New in the dialog: read, the most common wish; one tap changes it
   updateRows(rows => [...rows, { id: choice.id, name: choice.name, kind: choice.kind, level: 'read', inherited: null }]);
   setAdding(false);
-  flushNow();
-  list?.lastElementChild?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  // The new row comes into view once it is there
+  onFlush(() => list?.lastElementChild?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
 }
 
 async function saveRights() {
@@ -115,7 +107,6 @@ export async function openMediaRulesOverview() {
     async () => {
       const data = await apiJson<{ choices: Choice[]; rules: Rule[] }>('/media/rules');
       setRules({ rules: data.rules, choices: data.choices });
-      flushNow();
       openModal(RULES_ID);
     },
     err => err?.message || t('media_rights_load_failed', 'The folder rights could not be loaded')
@@ -125,8 +116,8 @@ export async function openMediaRulesOverview() {
 // --- The rights of a folder ---
 const PILLS = 'flex gap-1 rounded-[14px] border border-border-light bg-surface-alt p-1 [@media(max-width:480px)]:gap-0.5 [@media(max-width:480px)]:p-[3px]';
 const PILL =
-  'inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[10px] px-2.5 py-2 text-[0.88rem] font-bold transition-[background-color,color,box-shadow] duration-200 ' +
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [@media(max-width:480px)]:px-0.5 [@media(max-width:480px)]:text-[0.78rem] ' +
+  'inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[10px] px-2.5 py-2 text-88 font-bold transition-[background-color,color,box-shadow] duration-200 ' +
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [@media(max-width:480px)]:px-0.5 [@media(max-width:480px)]:text-78 ' +
   '[&>span]:truncate [@media(max-width:480px)]:[&>span]:whitespace-normal [@media(max-width:480px)]:[&>span]:text-center [@media(max-width:480px)]:[&>span]:leading-[1.15] [@media(max-width:480px)]:[&>span]:[overflow-wrap:anywhere]';
 const PILL_ACTIVE = 'bg-surface shadow-[0_1px_2px_rgba(28,25,23,0.08),0_4px_12px_-6px_rgba(28,25,23,0.25)] dark:bg-bg';
 const ROUND_REMOVE =
@@ -155,13 +146,13 @@ function RightsRowView(props: { row: RightsRow }) {
   const name = () => groupName(props.row);
   return (
     <div class="flex flex-col gap-1.5 border-b border-border-light pb-3 last:border-b-0 last:pb-0">
-      <div class="flex min-w-0 items-center gap-2.5 text-[0.9rem] font-bold">
+      <div class="flex min-w-0 items-center gap-2.5 text-90 font-bold">
         <span class="inline-flex min-w-0 flex-1 items-center gap-2">
           <Icon name={TARGET_ICONS[props.row.kind] || 'users'} size={15} strokeWidth={2.2} class={props.row.kind === 'person' ? 'shrink-0 text-[#2563eb]' : 'shrink-0 text-text-secondary'} />
           <span class="truncate">{name()}</span>
         </span>
         <Show when={from()}>
-          <span class="shrink-0 text-right text-[0.76rem] font-medium text-text-secondary">{from()}</span>
+          <span class="shrink-0 text-right text-75 font-medium text-text-secondary">{from()}</span>
         </Show>
         <Show when={removableRow(props.row)}>
           <button
@@ -175,26 +166,24 @@ function RightsRowView(props: { row: RightsRow }) {
           </button>
         </Show>
       </div>
-      <div class={PILLS} role="radiogroup" aria-label={name()}>
+      <Pills kind="radio" class={PILLS} aria-label={name()}>
         <For each={options()} keyed={option => option[0]}>
           {option => (
-            <button
-              type="button"
-              role="radio"
-              aria-checked={props.row.level === option()[0] ? 'true' : 'false'}
+            <Pill
+              chosen={props.row.level === option()[0]}
               class={[
                 PILL,
                 props.row.level === option()[0]
                   ? [PILL_ACTIVE, option()[0] === 'hide' ? 'text-warning' : 'text-primary']
                   : 'bg-transparent text-text-secondary hover:text-text'
               ]}
-              onClick={() => setLevel(props.row.id, option()[0])}
+              onSelect={() => setLevel(props.row.id, option()[0])}
             >
               <span>{option()[1]}</span>
-            </button>
+            </Pill>
           )}
         </For>
-      </div>
+      </Pills>
     </div>
   );
 }
@@ -205,7 +194,7 @@ function AddPanel() {
   onSettled(() => input?.focus());
   const found = () => {
     const current = rights();
-    return current ? (addableTargets(current.choices, current.rows, query()) as Choice[]) : [];
+    return current ? addableTargets(current.choices, current.rows, query()) : [];
   };
   return (
     <div id="media-rights-add-panel" class="flex flex-col gap-2">
@@ -228,7 +217,7 @@ function AddPanel() {
         <For
           each={found()}
           fallback={
-            <p class="mx-1 my-1.5 text-[0.82rem] text-text-secondary">
+            <p class="mx-1 my-1.5 text-82 text-text-secondary">
               {query().trim() ? t('media_rights_no_match', 'Nobody found') : t('media_rights_all_added', 'All groups and people are listed already')}
             </p>
           }
@@ -247,8 +236,8 @@ function AddPanel() {
               >
                 <Icon name={TARGET_ICONS[choice.kind] || 'users'} size={15} strokeWidth={2.2} />
               </span>
-              <span class="min-w-0 flex-1 truncate text-[0.9rem] font-semibold">{choice.name}</span>
-              <span class="shrink-0 text-[0.74rem] text-text-secondary">
+              <span class="min-w-0 flex-1 truncate text-90 font-semibold">{choice.name}</span>
+              <span class="shrink-0 text-75 text-text-secondary">
                 {choice.kind === 'person' ? t('media_kind_person', 'Person') : t('media_kind_group', 'Group')}
               </span>
             </button>
@@ -264,12 +253,12 @@ function RightsDialog() {
     <Modal
       id={RIGHTS_ID}
       title={t('media_rights_title', 'Folder rights')}
-      subtitle={<span class="font-mono text-[0.8rem] break-all">{folderLabel(rights()?.path ?? '')}</span>}
+      subtitle={<span class="font-mono text-80 break-all">{folderLabel(rights()?.path ?? '')}</span>}
       maxWidth="560px"
       bodyClass="gap-3.5"
       footer={<SheetFooter modal={RIGHTS_ID} id="media-rights-save" label={t('btn_save', 'Save')} busy={saving()} onConfirm={() => void saveRights()} />}
     >
-      <p class="m-0 mb-3.5 text-[0.82rem] leading-[1.5] text-text-secondary">
+      <p class="m-0 mb-3.5 text-82 leading-[1.5] text-text-secondary">
         {t(
           'media_rights_hint',
           "A right applies to this folder and every folder in it, until a folder below sets its own. Read: open and download. Write: also upload, create folders and delete. No access: does not see the folder. The most specific right counts: a person's goes before their groups', a group's before the one for all members (someone in several groups gets the most of these). Whoever has no access to the base folder does not see the media library at all. Write also allows deleting (in Nextcloud it goes to the trash bin, if switched on there); a folder only for whoever may write everywhere in it."
@@ -287,7 +276,7 @@ function RightsDialog() {
             <button
               type="button"
               id="media-rights-add-btn"
-              class="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border px-3.5 py-[11px] text-[0.88rem] font-bold text-primary hover:border-primary hover:bg-brand/6"
+              class="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border px-3.5 py-[11px] text-88 font-bold text-primary hover:border-primary hover:bg-brand/6"
               onClick={() => {
                 setQuery('');
                 setAdding(true);
@@ -324,7 +313,7 @@ function RulesDialog() {
       <Show
         when={rules()?.rules.length}
         fallback={
-          <p class="m-0 mb-3.5 text-[0.82rem] leading-[1.5] text-text-secondary">
+          <p class="m-0 mb-3.5 text-82 leading-[1.5] text-text-secondary">
             {t('media_rules_none', 'No folder has rights yet: only members with extended media rights see the library. Open a folder and set its rights with the shield.')}
           </p>
         }
@@ -336,7 +325,7 @@ function RulesDialog() {
                 <div class="flex items-center gap-2">
                   <button
                     type="button"
-                    class="flex min-w-0 flex-1 items-center gap-2 p-0 text-left text-[0.88rem] font-bold break-all text-[#2563eb] [&:hover>span]:underline"
+                    class="flex min-w-0 flex-1 items-center gap-2 p-0 text-left text-88 font-bold break-all text-[#2563eb] [&:hover>span]:underline"
                     onClick={() => openFolder(rule.path)}
                   >
                     <Icon name="folder" size={15} strokeWidth={2.2} />
@@ -357,7 +346,7 @@ function RulesDialog() {
                     {entry => (
                       <span
                         class={[
-                          'rounded-full border border-border-light bg-surface px-[9px] py-[3px] text-[0.74rem] font-semibold',
+                          'rounded-full border border-border-light bg-surface px-[9px] py-[3px] text-75 font-semibold',
                           { 'text-primary': entry[1] === 'write', 'text-warning': entry[1] === 'hide' }
                         ]}
                       >

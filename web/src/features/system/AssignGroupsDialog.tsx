@@ -14,7 +14,6 @@ import { MODAL_TINTS, Modal, ModalSection } from '../../ui/Modal';
 import { refreshGroupsAndUsers } from './accounts';
 import { openGroupModal } from './GroupDialog';
 import { CheckItem, CheckList, DialogActions } from './parts';
-import { flushNow } from '../../app/flush';
 
 const MODAL_ID = 'assign-group-modal';
 
@@ -29,7 +28,6 @@ export function openAssignGroupModal(accountUid: string) {
   setUid(accountUid);
   setUserDisplay(`${fullName(user) || user.email || t('admin_user_fallback', 'User')} (${user.email || t('admin_no_login', 'No login')})`);
   setTicked(Array.isArray(user.groups) ? [...user.groups] : []);
-  flushNow();
   openModal(MODAL_ID);
 }
 
@@ -50,7 +48,7 @@ async function submitAssignGroups() {
   await attempt(
     async () => {
       await apiJson(`/admin/users/${accountUid}/groups`, 'PUT', { groups }, t('admin_groups_assign_failed', 'Failed to assign the groups'));
-      setUsers(users().map(u => (u.uid === accountUid ? { ...u, groups, groupObjects: groups.map(gid => findGroup(gid) || { id: gid, name: gid }) } : u)));
+      setUsers(list => list.map(u => (u.uid === accountUid ? { ...u, groups, groupObjects: groups.map(gid => findGroup(gid) || { id: gid, name: gid }) } : u)));
       closeModal(MODAL_ID);
       showToast(t('toast_user_groups_updated', 'User groups updated successfully'), 'success');
       await refreshGroupsAndUsers(currentUser()?.uid === accountUid);
@@ -83,7 +81,7 @@ export function AssignGroupsDialog() {
       >
         <ModalSection icon="👥" title={t('groups_sidebar_title', 'Groups')}>
           <CheckList id="assign-group-checklist">
-            <For each={groupList()} fallback={<div class="py-2.5 text-[0.85rem] text-text-secondary">{t('admin_no_groups', 'No groups yet. Create a group first.')}</div>}>
+            <For each={groupList()} fallback={<div class="py-2.5 text-85 text-text-secondary">{t('admin_no_groups', 'No groups yet. Create a group first.')}</div>}>
               {g => (
                 <CheckItem
                   checked={isTicked(g)}
@@ -101,7 +99,7 @@ export function AssignGroupsDialog() {
         </ModalSection>
         <DialogActions
           left={
-            <Button variant="secondary" size="small" class="!gap-1 !text-[0.82rem]" onClick={openCreateGroupFromAssignModal}>
+            <Button variant="secondary" size="small" class="gap-1 text-82" onClick={openCreateGroupFromAssignModal}>
               <Icon name="plus" size={14} />
               <span>{t('admin_new_group', 'New group')}</span>
             </Button>

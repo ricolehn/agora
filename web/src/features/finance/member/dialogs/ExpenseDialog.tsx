@@ -2,7 +2,8 @@
 // uploaded first (pictures converted and made smaller, app/data.ts), then the expense is added to the list on the
 // latest server copy (mutateCollection).
 import { createSignal } from 'solid-js';
-import { mutateCollection, uploadAll } from '../../../../app/data';
+import { mutateCollection } from '../../../../app/data';
+import { uploadAll } from '../../../../app/receipts';
 import { t } from '../../../../app/i18n';
 import { closeModal } from '../../../../app/modals';
 import { showToast } from '../../../../app/toast';
@@ -10,9 +11,10 @@ import { getTodayStr } from '../../../../app/util';
 import { Button } from '../../../../ui/Button';
 import { MODAL_TINTS, Modal, ModalSection } from '../../../../ui/Modal';
 import { Field, Input } from '../../../../ui/form';
-import { parseAmount } from '../../../../lib/finance.js';
+import { parseAmount } from '../../../../lib/finance';
 import { refreshFinanceViews } from '../../admin/state';
 import { AmountInput, PendingFileList, ReceiptDropzone, createPendingFiles, createRequired } from '../shared';
+import { errorMessage } from '../../../../app/api';
 
 export function ExpenseDialog() {
   const [amount, setAmount] = createSignal('');
@@ -37,9 +39,9 @@ export function ExpenseDialog() {
         setBusyText(t('btn_uploading', 'Uploading...'));
         try {
           receipt = await uploadAll(files, who, day);
-        } catch (err: any) {
+        } catch (err) {
           console.error(err);
-          return showToast(t('alert_receipt_upload_error', 'Failed to upload receipt: ') + err.message, 'error');
+          return showToast(t('alert_receipt_upload_error', 'Failed to upload receipt: ') + errorMessage(err), 'error');
         }
       }
       await mutateCollection('expenses', list => [...list, { amount: value, issuer: who, description: what, date: day, id: Date.now(), receipt }]);

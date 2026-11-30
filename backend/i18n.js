@@ -44,6 +44,7 @@ function languageFromHeader(header) {
 }
 
 function instanceLanguage() {
+  // Read when asked: the translations load without the server's state and folders (scripts, tests)
   const { context } = require('./context');
   return normalizeLanguage(context.appConfig?.defaultLanguage) || BASE_LANGUAGE;
 }
@@ -64,6 +65,9 @@ function translate(lang, text, params = null) {
   const template = typeof translated === 'string' && translated.trim() ? translated : text;
   return String(template).replace(/\{(\w+)\}/g, (match, key) => (params && params[key] !== undefined ? String(params[key]) : match));
 }
+
+/** The locale dates and amounts are written in for [lang] (Intl). */
+const localeOf = (lang) => (lang === 'de' ? 'de-DE' : 'en-GB');
 
 /** translate() bound to one language: tr('Hello {name}', { name }). */
 const translator = (lang) => (text, params) => translate(lang, text, params);
@@ -99,5 +103,6 @@ module.exports = {
   requestLanguage,
   translate,
   translator,
+  localeOf,
   translateResponses
 };

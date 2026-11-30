@@ -1,35 +1,35 @@
 // State of the finances tab that lives as long as the app: the sub-page, the booked history (fetched page by page
-// from /api/transactions), the cash balance (/api/stats), the searches and the member whose card is open. Writers
-// apply at once (flush): the router reads the sub-page right after a switch to build the page address.
+// from /api/transactions), the cash balance (/api/stats), the searches and the member whose card is open.
 import { createSignal } from 'solid-js';
-import { flushNow } from '../../../app/flush';
-import { api } from '../../../app/api';
-import { activeTab, syncUrl } from '../../../app/router';
+import { apiJson } from '../../../app/api';
+import { activeTab } from '../../../app/router';
 import { canViewFinances } from '../../../app/session';
-import { debounce } from '../../../app/util';
+import { debounce, newestWins } from '../../../app/util';
+import type { BookingFields } from '../../../app/types';
 
 export type FinanceSubpage = 'history' | 'members';
 
-/** A booking of the history as the server lists it (payment, donation or expense). */
-export interface Transaction {
+/** A booking of the history as the server lists it (backend/transactions.js): a payment, a donation or an expense. */
+export interface Transaction extends BookingFields {
   id: string;
-  type: string;
-  amount: number | string;
-  date?: string;
+  type: 'pay' | 'don' | 'exp';
+  /** Who paid, gave or was paid. */
   who?: string;
-  name?: string;
-  description?: string;
-  note?: string;
-  issuer?: string;
-  receipt?: unknown;
-  tags?: string | string[];
   personId?: string;
   personUid?: string | null;
   personName?: string;
   paymentId?: string;
+  /** Where a payment is in the member's list (old payments have no id). */
   paymentIndex?: number;
-  payment?: any;
-  [key: string]: any;
+  /** The booking as it is stored. */
+  payment?: BookingFields;
+}
+
+/** A page of the history (GET /api/transactions). */
+export interface TransactionPage {
+  items?: Transaction[];
+  totalItems?: number;
+  totalPages?: number;
 }
 
 /** How a booking counts: expenses go out (red), payments and donations come in (green). */
@@ -41,7 +41,6 @@ const [subpage, setSubpageSignal] = createSignal<FinanceSubpage>('history');
 export { subpage };
 export function setSubpage(page: FinanceSubpage) {
   setSubpageSignal(page);
-  flushNow();
 }
 
 // --- The member whose card is open in the fee list (one at a time) ---
@@ -49,7 +48,6 @@ const [openPersonId, setOpenPersonIdSignal] = createSignal<string | null>(null);
 export { openPersonId };
 export function setOpenPersonId(id: string | null) {
   setOpenPersonIdSignal(id);
-  flushNow();
 }
 
 // --- The member search: the typed text, and the term the list shows (300 ms later) ---
@@ -59,39 +57,36 @@ export { peopleSearch, peopleTerm };
 const applyPeopleSearch = debounce((text: string) => setPeopleTerm(text.toLowerCase()), 300);
 export function setPeopleSearch(text: string) {
   setPeopleSearchSignal(text);
-  flushNow();
   applyPeopleSearch(text);
 }
 
 /** Loads what the shown sub-page needs: the fee list is drawn from memory (its cards start closed), the overview
- *  fetches the history and the balance. */
-export function loadSubpage() {
-  if (subpage() === 'members') setOpenPersonId(null);
+ *  fetches the history and the balance. A history already on screen stays while it is fetched again (back on the tab
+ *  it shows at once, as the balance does); placeholders only when there is none yet or the last load failed. */
+export function loadSubpage(page: FinanceSubpage) {
+  if (page === 'members') setOpenPersonId(null);
   else {
-    void loadHistory(true);
+    void loadHistory(true, { quiet: historyView() === 'list' && transactions() !== null });
     void loadStats();
   }
 }
 
 export function switchFinanceSubpage(page: FinanceSubpage) {
   setSubpage(page);
-  loadSubpage();
-  syncUrl();
+  loadSubpage(page);
 }
 
 // --- Cash balance ---
 const [balance, setBalance] = createSignal<number | null>(null);
 export { balance };
 // A newer load wins over an older one still on its way (a booking's refresh and a live update's right after it)
-let statsSeq = 0;
+const statsLoad = newestWins();
 
 export async function loadStats() {
-  const seq = ++statsSeq;
+  const isNewest = statsLoad();
   try {
-    const res = await api('/stats');
-    if (!res.ok) throw new Error('Stats fetch failed');
-    const total = Number((await res.json()).totalBalance) || 0;
-    if (seq === statsSeq) setBalance(total);
+    const total = Number((await apiJson<{ totalBalance?: number }>('/stats')).totalBalance) || 0;
+    if (isNewest()) setBalance(total);
   } catch (err) {
     console.error('Could not load the statistics:', err);
   }
@@ -111,14 +106,13 @@ export { transactions, transactionTotal, historyView, historySearch };
 let loadedQuery = '';
 let transactionPage = 1;
 // A newer load replaces an older one still on its way (fast typing in the search)
-let historySeq = 0;
+const historyLoad = newestWins();
 
 const searchHistory = debounce((text: string) => {
   if (text.trim() !== loadedQuery) void loadHistory(true);
 }, 300);
 export function setHistorySearch(text: string) {
   setHistorySearchSignal(text);
-  flushNow();
   searchHistory(text);
 }
 
@@ -128,7 +122,7 @@ export function setHistorySearch(text: string) {
  * bookings as were shown.
  */
 export async function loadHistory(reset = true, { quiet = false } = {}) {
-  const seq = ++historySeq;
+  const isNewest = historyLoad();
   const query = (loadedQuery = historySearch().trim());
   let page = transactionPage;
   let perPage = TRANSACTIONS_PER_PAGE;
@@ -141,20 +135,17 @@ export async function loadHistory(reset = true, { quiet = false } = {}) {
     setHistoryView('skeleton');
   }
   try {
-    const res = await api(`/transactions?page=${page}&perPage=${perPage}${query ? `&search=${encodeURIComponent(query)}` : ''}`);
-    if (!res.ok) throw new Error('Failed to fetch transactions');
-    const data = await res.json();
-    if (seq !== historySeq) return;
+    const data = await apiJson<TransactionPage>(`/transactions?page=${page}&perPage=${perPage}${query ? `&search=${encodeURIComponent(query)}` : ''}`);
+    if (!isNewest()) return;
     const items: Transaction[] = Array.isArray(data.items) ? data.items : [];
     setTransactions(reset || quiet ? items : [...(transactions() || []), ...items]);
     setTransactionTotal(Number(data.totalItems) || 0);
     setHistoryView('list');
   } catch (err) {
-    if (seq !== historySeq) return;
+    if (!isNewest()) return;
     console.error('Could not load the transactions:', err);
     setHistoryView('error');
   }
-  flushNow();
 }
 
 export function loadMoreHistory() {
