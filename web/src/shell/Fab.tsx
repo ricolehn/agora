@@ -42,9 +42,9 @@ export function FloatingAction() {
         type="button"
         id="desktop-fab"
         class={[
-          'fixed right-4 bottom-[calc(var(--mobile-bottom-nav-offset)+16px)] z-[1003] flex size-[52px] cursor-pointer items-center justify-center rounded-[16px] border-0',
+          'fixed right-4 bottom-[calc(var(--mobile-bottom-nav-offset)+16px)] z-[1003] flex size-[52px] cursor-pointer items-center justify-center rounded-full border-0',
           'bg-gradient-primary shadow-[0_8px_20px_rgba(0,0,0,0.3)] will-change-transform [transition:scale_0.3s_cubic-bezier(0.4,0,0.2,1)] active:scale-95',
-          'dark:shadow-[0_8px_20px_rgba(0,0,0,0.45)] md:right-[30px] md:bottom-[30px] md:size-[60px] md:rounded-[18px]'
+          'dark:shadow-[0_8px_20px_rgba(0,0,0,0.45)] md:right-[30px] md:bottom-[30px] md:size-[60px]'
         ]}
         aria-label={t('fab_open_menu', 'Open action menu')}
         aria-expanded={fab()?.items ? (fabMenuOpen() ? 'true' : 'false') : undefined}

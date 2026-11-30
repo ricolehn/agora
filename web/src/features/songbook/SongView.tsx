@@ -42,9 +42,9 @@ const HEAD_BUTTON =
 const PANEL_ROW = 'flex min-h-[52px] items-center justify-between gap-3 border-t border-border-light py-1.5';
 const PANEL_LABEL = 'flex flex-col items-start gap-0.5 text-92 font-bold text-text';
 // Two or three buttons in one pill, and one of them
-const STEPPER = 'inline-flex shrink-0 items-center gap-0.5 rounded-[14px] border border-border-light bg-surface-alt p-0.5';
+const STEPPER = 'inline-flex shrink-0 items-center gap-0.5 rounded-full border border-border-light bg-surface-alt p-0.5';
 const STEP =
-  'inline-flex h-[38px] min-w-[42px] items-center justify-center rounded-xl border-0 px-2 font-extrabold text-text transition-[background-color,color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+  'inline-flex h-[38px] min-w-[42px] items-center justify-center rounded-full border-0 px-2 font-extrabold text-text transition-[background-color,color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 // Its text size: the symbols, the two "A" of the text size, the speed
 const STEP_TEXT = 'text-90';
 const STEP_IDLE = 'bg-transparent hover:bg-brand/12';
@@ -276,7 +276,7 @@ function SongPanel(props: { songKey: string; shift: string }) {
             type="button"
             id="song-key"
             class={[
-              'h-[38px] min-w-12 rounded-xl border-0 px-1.5 text-95 font-extrabold text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+              'h-[38px] min-w-12 rounded-full border-0 px-1.5 text-95 font-extrabold text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
               shifted() ? 'cursor-pointer bg-brand/14 hover:bg-brand/12' : 'cursor-default bg-transparent'
             ]}
             aria-label={shifted() ? `${props.songKey || props.shift} – ${t('songbook_key_reset', 'Back to the original key')}` : props.songKey || t('songbook_key_label', 'Key')}

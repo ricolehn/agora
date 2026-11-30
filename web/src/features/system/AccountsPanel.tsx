@@ -52,7 +52,7 @@ function GroupItem(props: { group?: { id: string; name: string; memberCount?: nu
             <button
               type="button"
               class={[
-                'flex items-center rounded-[4px] bg-transparent px-1 py-0.5 text-text-secondary transition-opacity duration-150 ease-[ease] hover:bg-black/6 hover:text-text max-md:p-[3px]',
+                'flex items-center rounded-full bg-transparent px-1 py-0.5 text-text-secondary transition-opacity duration-150 ease-[ease] hover:bg-black/6 hover:text-text max-md:p-[3px]',
                 props.active ? 'opacity-100 max-md:text-white' : 'opacity-0 group-hover:opacity-100 max-md:opacity-90'
               ]}
               title={t('modal_manage_group_title', 'Manage Group')}
@@ -104,7 +104,7 @@ function GroupsSidebar() {
           }}
         />
         <Button
-          class="h-[34px] shrink-0 rounded-[8px] px-2.5 py-0"
+          class="h-[34px] shrink-0 px-2.5 py-0"
           title={t('admin_create_group', 'Create group')}
           aria-label={t('admin_create_group', 'Create group')}
           onClick={() => void submitQuickAddGroup()}
@@ -138,7 +138,7 @@ const TD =
   'border-b border-border weak:px-4 weak:py-3 align-middle ' +
   'weak:md:max-xl:px-2.5 weak:md:max-xl:py-2.5 weak:md:max-xl:text-85 weak:md:max-xl:first:pl-4 weak:max-md:px-3 weak:max-md:py-2.5 weak:max-md:text-85';
 const ICON_BTN =
-  'flex items-center justify-center rounded-[8px] border border-border bg-transparent p-1.5 text-text-secondary transition-[transform,opacity,box-shadow,background-color,border-color,color] duration-150 ease-[ease] max-md:min-h-[34px] max-md:min-w-[34px]';
+  'flex items-center justify-center rounded-full border border-border bg-transparent p-1.5 text-text-secondary transition-[transform,opacity,box-shadow,background-color,border-color,color] duration-150 ease-[ease] max-md:min-h-[34px] max-md:min-w-[34px]';
 
 function AccountRow(props: { user: User }) {
   const name = () => fullName(props.user) || t('status_unknown', 'Unknown');

@@ -97,13 +97,13 @@ export function PrayerEditModal() {
         <span id="prayer-duration-label" class={PART_LABEL}>
           {t('prayers_how_long_short', 'Shown for')}
         </span>
-        <Pills kind="radio" class="flex gap-1 rounded-[14px] border border-border-light bg-surface-alt p-1" aria-labelledby="prayer-duration-label">
+        <Pills kind="radio" class="flex gap-1 rounded-full border border-border-light bg-surface-alt p-1" aria-labelledby="prayer-duration-label">
           <For each={DURATIONS}>
             {pill => (
               <Pill
                 chosen={duration() === pill.value}
                 class={[
-                  'inline-flex min-h-[34px] min-w-0 flex-[1_1_0] items-center justify-center gap-1.5 rounded-[10px] border-0 px-2.5 py-1.5 text-85 font-bold transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                  'inline-flex min-h-[34px] min-w-0 flex-[1_1_0] items-center justify-center gap-1.5 rounded-full border-0 px-2.5 py-1.5 text-85 font-bold transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
                   duration() === pill.value
                     ? 'bg-surface text-primary shadow-[0_1px_2px_rgba(28,25,23,0.08),0_4px_12px_-6px_rgba(28,25,23,0.25)] dark:bg-bg'
                     : 'bg-transparent text-text-secondary hover:text-text'

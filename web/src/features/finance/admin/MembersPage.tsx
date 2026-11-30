@@ -134,7 +134,7 @@ function MemberAction(props: { icon: IconName; color: string; label: string; onC
   return (
     <button
       type="button"
-      class={[TINTED_TILE, 'flex w-full min-w-0 cursor-pointer items-center justify-center gap-[7px] rounded-[14px] px-2 py-[9px] text-center']}
+      class={[TINTED_TILE, 'flex w-full min-w-0 cursor-pointer items-center justify-center gap-[7px] rounded-full px-2 py-[9px] text-center']}
       style={{ '--req-color': props.color }}
       onClick={() => props.onClick()}
     >

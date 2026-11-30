@@ -249,7 +249,7 @@ export function EventPlan(props: { event: AppEvent }) {
               <button
                 type="button"
                 id="detail-btn-add-duty"
-                class="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-border bg-transparent p-2.5 text-88 font-bold text-text-secondary hover:border-primary hover:text-primary"
+                class="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] border-dashed border-border bg-transparent p-2.5 text-88 font-bold text-text-secondary hover:border-primary hover:text-primary"
                 onClick={() => openPlanEntry(ev(), { mode: 'new' })}
               >
                 <Icon name="plus" size={15} strokeWidth={2.5} />

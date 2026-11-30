@@ -59,19 +59,20 @@ const VARIANT: Record<ButtonVariant, string> = {
 // The primary button's light edge and soft shadow (in the dark: a plain shadow)
 const PRIMARY_SHADOW = 'shadow-[inset_0_1px_0_rgba(255,255,255,0.18),var(--shadow-brand)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_1px_2px_rgba(0,0,0,0.45)]';
 // A block button in a dialog's body: one even height, a little smaller (the primary keeps its dark shadow)
-const COMPACT = 'weak:h-10 weak:min-h-10 weak:px-5 weak:py-3 weak:text-90 weak:rounded-[10px] weak:mt-0.5';
+const COMPACT = 'weak:h-10 weak:min-h-10 weak:px-5 weak:py-3 weak:text-90 weak:rounded-full weak:mt-0.5';
 const COMPACT_SHADOW = 'shadow-[0_2px_6px_rgba(var(--glow-rgb),0.2)]';
 
 /** The classes of a button (for links and labels that look like one: <a class={buttonClass({ variant: 'secondary' })}>). */
 export function buttonClass(look: ButtonLook = {}): JSX.ClassValue {
   const variant = look.variant ?? 'primary';
-  if (variant === 'premium') return ['btn btn-premium', BASE, VARIANT.premium, 'weak:rounded-[10px] weak:px-4 weak:py-2.5 weak:text-88', { 'w-full': !!look.block }];
+  if (variant === 'premium') return ['btn btn-premium', BASE, VARIANT.premium, 'weak:rounded-full weak:px-4 weak:py-2.5 weak:text-88', { 'w-full': !!look.block }];
   return [
     // .btn / .btn-<variant>: markers only (a dialog's body compacts the buttons placed straight in it)
     `btn btn-${variant}`,
     BASE,
     VARIANT[variant],
-    look.compact ? COMPACT : [SIZE[look.size ?? 'md'], 'weak:rounded-[12px]'],
+    // Every button is a pill (a button of only a sign: a circle)
+    look.compact ? COMPACT : [SIZE[look.size ?? 'md'], 'weak:rounded-full'],
     look.compact ? (variant === 'primary' ? [COMPACT_SHADOW, 'dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_1px_2px_rgba(0,0,0,0.45)]'] : COMPACT_SHADOW) : variant === 'primary' && PRIMARY_SHADOW,
     { 'w-full': !!look.block }
   ];

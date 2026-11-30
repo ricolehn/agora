@@ -38,7 +38,7 @@ function PlanEntryFooter() {
       <Show when={entry()?.mode === 'edit'}>
         <button
           type="button"
-          class="mr-auto inline-flex size-11 flex-[0_0_44px] cursor-pointer items-center justify-center rounded-xl border border-[rgba(239,68,68,0.3)] bg-[rgba(239,68,68,0.08)] text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
+          class="mr-auto inline-flex size-11 flex-[0_0_44px] cursor-pointer items-center justify-center rounded-full border border-[rgba(239,68,68,0.3)] bg-[rgba(239,68,68,0.08)] text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
           aria-label={t('plan_delete_entry', 'Delete entry')}
           title={t('plan_delete_entry', 'Delete entry')}
           onClick={() => void deletePlanEntry()}

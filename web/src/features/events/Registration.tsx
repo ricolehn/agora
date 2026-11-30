@@ -76,7 +76,7 @@ export function RegBannerAction(props: { onClick: () => void; children: JSX.Elem
   return (
     <button
       type="button"
-      class="cursor-pointer rounded-lg border-0 bg-transparent px-1.5 py-2 text-85 font-bold text-text-secondary hover:bg-[rgba(239,68,68,0.08)] hover:text-danger"
+      class="cursor-pointer rounded-full border-0 bg-transparent px-1.5 py-2 text-85 font-bold text-text-secondary hover:bg-[rgba(239,68,68,0.08)] hover:text-danger"
       onClick={() => props.onClick()}
     >
       {props.children}

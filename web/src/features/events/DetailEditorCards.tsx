@@ -61,7 +61,7 @@ export function TypeCard() {
     <Pill
       chosen={draft.eventType === type}
       class={[
-        'flex min-h-11 w-full items-center rounded-[11px] px-3 py-1.5 text-left transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color] duration-200 ease-[ease]',
+        'flex min-h-11 w-full items-center rounded-full px-3 py-1.5 text-left transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color] duration-200 ease-[ease]',
         draft.eventType === type ? 'bg-surface shadow-[0_1px_3px_rgba(28,25,23,0.12),0_4px_12px_-6px_rgba(28,25,23,0.25)] dark:bg-[#44403c]' : 'bg-transparent'
       ]}
       onSelect={() => setDraftType(type)}
@@ -74,7 +74,7 @@ export function TypeCard() {
   );
   return (
     <div class={CARD}>
-      <Pills kind="radio" class={['grid grid-cols-2 gap-1 rounded-[14px] border border-border-light p-1', FIELD_BG]}>
+      <Pills kind="radio" class={['grid grid-cols-2 gap-1 rounded-full border border-border-light p-1', FIELD_BG]}>
         {option('termin', <Icon name="calendar" size={12} />, ['bg-brand/12 text-brand', 'bg-brand text-white'], () => t('detail_groups_termin', 'Appointment'))}
         {option('event', <Icon name="userCheck" size={12} />, ['bg-[rgba(16,185,129,0.12)] text-[#10b981]', 'bg-[#10b981] text-white'], () => t('detail_groups_event', 'Event'))}
       </Pills>

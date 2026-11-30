@@ -129,7 +129,7 @@ export function ModalHeader(props: {
 
 // Buttons placed straight in the body: one even height, a little smaller (the primary keeps its dark shadow)
 const BODY_BUTTONS =
-  '[&>.btn]:mt-0.5 [&>.btn]:h-10 [&>.btn]:min-h-10 [&>.btn]:rounded-[10px] [&>.btn]:text-90 [&>.btn]:font-semibold ' +
+  '[&>.btn]:mt-0.5 [&>.btn]:h-10 [&>.btn]:min-h-10 [&>.btn]:rounded-full [&>.btn]:text-90 [&>.btn]:font-semibold ' +
   '[&>.btn]:shadow-[0_2px_6px_rgba(var(--glow-rgb),0.2)] dark:[&>.btn-primary]:shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_1px_2px_rgba(0,0,0,0.45)]';
 
 /** The scrolling body of a dialog (.modal-body-enhanced): fields, labels, block buttons and buttons placed straight in

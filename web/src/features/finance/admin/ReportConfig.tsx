@@ -196,13 +196,13 @@ export function ConfigPanel(props: { onTypeChange: () => void }) {
       </Show>
 
       <Section title={t('report_detail_tier', 'Level of Detail')}>
-        <Pills kind="tabs" class="grid grid-cols-3 gap-0.5 rounded-xl border border-border-light bg-surface-alt p-[3px]">
+        <Pills kind="tabs" class="grid grid-cols-3 gap-0.5 rounded-full border border-border-light bg-surface-alt p-[3px]">
           <For each={TIERS}>
             {tab => (
               <Pill
                 chosen={reportTier() === tab.tier}
                 class={[
-                  'min-w-0 cursor-pointer truncate rounded-[9px] px-1.5 py-2 text-85 font-bold',
+                  'min-w-0 cursor-pointer truncate rounded-full px-1.5 py-2 text-85 font-bold',
                   reportTier() === tab.tier ? 'bg-surface text-text shadow-[0_1px_3px_rgba(28,25,23,0.12)]' : 'bg-transparent text-text-secondary'
                 ]}
                 onSelect={() => setReportTier(tab.tier)}

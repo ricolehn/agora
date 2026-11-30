@@ -139,7 +139,7 @@ function EditTopBar(props: { onImage: boolean }) {
 }
 
 function CoverEdit(props: { onPick: () => void }) {
-  const glass = 'inline-flex cursor-pointer items-center gap-1.5 rounded-[20px] border px-3 py-1.5 text-78 font-semibold text-white shadow-[0_2px_8px_rgba(0,0,0,0.25)] backdrop-blur-[8px] transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color] duration-200 hover:-translate-y-px';
+  const glass = 'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-78 font-semibold text-white shadow-[0_2px_8px_rgba(0,0,0,0.25)] backdrop-blur-[8px] transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color] duration-200 hover:-translate-y-px';
   return (
     <Show
       when={draft.imageUrl}
@@ -178,7 +178,7 @@ function CoverEdit(props: { onPick: () => void }) {
 }
 
 function SaveBar(props: { onSave: () => void }) {
-  const button = 'flex min-h-[50px] w-full items-center justify-center gap-1 rounded-[15px] px-3 py-[7px] text-100 transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color,filter] duration-150 disabled:cursor-not-allowed disabled:opacity-60';
+  const button = 'flex min-h-[50px] w-full items-center justify-center gap-1 rounded-full px-3 py-[7px] text-100 transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color,filter] duration-150 disabled:cursor-not-allowed disabled:opacity-60';
   return (
     <div class="sticky bottom-[calc(-32px-env(safe-area-inset-bottom,0px))] z-20 -mx-5 -mb-[calc(32px+env(safe-area-inset-bottom,0px))] mt-2 flex flex-col gap-[7px] border-t border-border-light bg-[var(--frost-bg)] px-5 pb-[calc(12px+env(safe-area-inset-bottom,0px))] pt-3 backdrop-blur-[14px] backdrop-saturate-150 md:bottom-4 md:mx-0 md:mb-0 md:rounded-[20px] md:border md:p-2.5 md:shadow-[0_12px_30px_-16px_rgba(28,25,23,0.35)]">
       <div class="grid w-full grid-cols-[1fr_1.6fr] gap-2.5">

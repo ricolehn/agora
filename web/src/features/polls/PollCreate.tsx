@@ -129,7 +129,7 @@ export function PollCreateModal() {
                 <Show when={options().length > 2}>
                   <button
                     type="button"
-                    class="inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-border-light bg-surface text-text-secondary"
+                    class="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-border-light bg-surface text-text-secondary"
                     aria-label={t('btn_remove', 'Remove')}
                     onClick={() => setOptions(list => list.filter((_, i) => i !== index))}
                   >
@@ -144,7 +144,7 @@ export function PollCreateModal() {
           <button
             type="button"
             id="poll-add-option"
-            class="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[13px] border-[1.5px] border-dashed border-border bg-transparent text-92 font-bold text-text-secondary hover:border-primary hover:text-primary"
+            class="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-full border-[1.5px] border-dashed border-border bg-transparent text-92 font-bold text-text-secondary hover:border-primary hover:text-primary"
             onClick={() => setOptions(list => [...list, ''])}
           >
             <Icon name="plus" size={16} strokeWidth={2.5} />

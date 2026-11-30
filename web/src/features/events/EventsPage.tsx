@@ -109,7 +109,7 @@ function PastEvents(props: { events: AppEvent[] }) {
     <div class="mt-9 flex w-full flex-col items-center border-t border-dashed border-border pt-6">
       <button
         type="button"
-        class="inline-flex items-center gap-2 rounded-[20px] border border-border bg-surface-alt px-[18px] py-2 text-85 font-semibold text-text-secondary transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color] duration-200 hover:border-primary hover:bg-surface hover:text-text"
+        class="inline-flex items-center gap-2 rounded-full border border-border bg-surface-alt px-[18px] py-2 text-85 font-semibold text-text-secondary transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color] duration-200 hover:border-primary hover:bg-surface hover:text-text"
         onClick={() => setShowPast(!showPast())}
       >
         <span class="text-72">{showPast() ? '▲' : '▼'}</span>

@@ -280,7 +280,7 @@ function WhenTab(props: { order: boolean; label: string }) {
     <Pill
       chosen={on()}
       class={[
-        'flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-82 whitespace-nowrap transition-[transform,opacity,box-shadow,background-color,border-color,color] duration-150',
+        'flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 py-2 text-82 whitespace-nowrap transition-[transform,opacity,box-shadow,background-color,border-color,color] duration-150',
         on()
           ? 'bg-surface font-bold text-primary-dark shadow-[0_1px_3px_rgba(0,0,0,0.08)] dark:bg-[#44403c] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)]'
           : 'font-semibold text-text-secondary'
@@ -316,7 +316,7 @@ export function WhenSection() {
       <span class={PART_LABEL} id="plan-when-label">
         {t('plan_when', 'When?')}
       </span>
-      <Pills kind="radio" id="plan-entry-when" class="flex gap-[3px] rounded-[10px] border border-border-light bg-surface-alt p-[3px]" aria-labelledby="plan-when-label">
+      <Pills kind="radio" id="plan-entry-when" class="flex gap-[3px] rounded-full border border-border-light bg-surface-alt p-[3px]" aria-labelledby="plan-when-label">
         <WhenTab order={false} label={t('plan_when_event', 'During the event')} />
         <WhenTab order label={t('plan_when_order', 'In the order')} />
       </Pills>

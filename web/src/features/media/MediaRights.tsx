@@ -114,9 +114,9 @@ export async function openMediaRulesOverview() {
 }
 
 // --- The rights of a folder ---
-const PILLS = 'flex gap-1 rounded-[14px] border border-border-light bg-surface-alt p-1 [@media(max-width:480px)]:gap-0.5 [@media(max-width:480px)]:p-[3px]';
+const PILLS = 'flex gap-1 rounded-full border border-border-light bg-surface-alt p-1 [@media(max-width:480px)]:gap-0.5 [@media(max-width:480px)]:p-[3px]';
 const PILL =
-  'inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[10px] px-2.5 py-2 text-88 font-bold transition-[background-color,color,box-shadow] duration-200 ' +
+  'inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2.5 py-2 text-88 font-bold transition-[background-color,color,box-shadow] duration-200 ' +
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [@media(max-width:480px)]:px-0.5 [@media(max-width:480px)]:text-78 ' +
   '[&>span]:truncate [@media(max-width:480px)]:[&>span]:whitespace-normal [@media(max-width:480px)]:[&>span]:text-center [@media(max-width:480px)]:[&>span]:leading-[1.15] [@media(max-width:480px)]:[&>span]:[overflow-wrap:anywhere]';
 const PILL_ACTIVE = 'bg-surface shadow-[0_1px_2px_rgba(28,25,23,0.08),0_4px_12px_-6px_rgba(28,25,23,0.25)] dark:bg-bg';
@@ -276,7 +276,7 @@ function RightsDialog() {
             <button
               type="button"
               id="media-rights-add-btn"
-              class="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border px-3.5 py-[11px] text-88 font-bold text-primary hover:border-primary hover:bg-brand/6"
+              class="flex w-full items-center justify-center gap-2 rounded-full border border-dashed border-border px-3.5 py-[11px] text-88 font-bold text-primary hover:border-primary hover:bg-brand/6"
               onClick={() => {
                 setQuery('');
                 setAdding(true);

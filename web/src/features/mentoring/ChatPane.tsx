@@ -66,7 +66,7 @@ function ChatHeader() {
           'hidden items-center justify-center gap-1.5 border bg-surface text-text shadow-card transition-[transform,scale,box-shadow,background-color] duration-200 hover:bg-surface-alt active:scale-[0.97]',
           { 'max-md:inline-flex': inChat() },
           // Full screen: a round button with an arrow; else the small one with the chevron
-          chatFullscreen() ? 'size-[42px] min-w-[42px] rounded-full border-border-light p-0' : 'h-9 min-w-9 rounded-lg border-hairline px-2.5 py-1.5 text-82 font-bold'
+          chatFullscreen() ? 'size-[42px] min-w-[42px] rounded-full border-border-light p-0' : 'h-9 min-w-9 rounded-full border-hairline px-2.5 py-1.5 text-82 font-bold'
         ]}
         onClick={() => closeMentoringChatMobile()}
       >
@@ -124,9 +124,9 @@ function ChatMenu() {
         aria-haspopup="menu"
         aria-expanded={menuOpen() ? 'true' : 'false'}
         class={[
-          'inline-flex size-9 items-center justify-center rounded-[10px] border border-border-light bg-surface-alt p-0 text-text-secondary',
+          'inline-flex size-9 items-center justify-center rounded-full border border-border-light bg-surface-alt p-0 text-text-secondary',
           'transition-[transform,scale,background-color,border-color,color] duration-150 hover:border-border hover:bg-[rgba(255,255,255,0.08)] hover:text-text active:scale-[0.97]',
-          { 'max-md:size-[42px] max-md:rounded-full': chatFullscreen() }
+          { 'max-md:size-[42px]': chatFullscreen() }
         ]}
         onClick={e => toggleChatMenu(e)}
       >

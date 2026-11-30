@@ -84,7 +84,7 @@ export function TermineCalendar(props: { days: Map<string, Set<EventCategory>>; 
       <div class="mb-3 flex items-center justify-between gap-2">
         <button
           type="button"
-          class="inline-flex size-[34px] items-center justify-center rounded-[11px] border border-border-light bg-surface-alt text-text enabled:hover:border-primary enabled:hover:text-primary disabled:cursor-default disabled:opacity-35"
+          class="inline-flex size-[34px] items-center justify-center rounded-full border border-border-light bg-surface-alt text-text enabled:hover:border-primary enabled:hover:text-primary disabled:cursor-default disabled:opacity-35"
           disabled={atCurrentMonth()}
           aria-label={t('events_calendar_prev', 'Previous month')}
           onClick={() => shift(-1)}
@@ -94,7 +94,7 @@ export function TermineCalendar(props: { days: Map<string, Set<EventCategory>>; 
         <span class="text-100 font-extrabold capitalize text-text">{monthYearFormatter.format(shown())}</span>
         <button
           type="button"
-          class="inline-flex size-[34px] items-center justify-center rounded-[11px] border border-border-light bg-surface-alt text-text hover:border-primary hover:text-primary"
+          class="inline-flex size-[34px] items-center justify-center rounded-full border border-border-light bg-surface-alt text-text hover:border-primary hover:text-primary"
           aria-label={t('events_calendar_next', 'Next month')}
           onClick={() => shift(1)}
         >

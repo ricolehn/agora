@@ -152,7 +152,7 @@ export function PayStateIcon(props: { state: PayState; size: number }) {
 }
 
 /** A chip below the state (.user-finance-chip). */
-export const FEE_CHIP = 'flex min-w-0 items-center justify-center truncate rounded-[14px] border border-hairline bg-surface-alt px-2.5 py-[9px] text-85';
+export const FEE_CHIP = 'flex min-w-0 items-center justify-center truncate rounded-full border border-hairline bg-surface-alt px-2.5 py-[9px] text-85';
 
 /** A chip that only tells (a value in it in bold). */
 export function FeeChip(props: { class?: string; children: JSX.Element }) {
