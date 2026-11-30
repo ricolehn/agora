@@ -83,13 +83,15 @@ function MentorCard(props: { mentor: Mentor }) {
 
 // On phones the footer wraps and its button takes the free width
 const FOOTER_BUTTON = 'ml-auto max-md:max-w-full max-md:flex-[1_1_auto] max-md:whitespace-normal';
+// The mentoring's calls to action (applying, the own profile, contacting a mentor) stay pills in the brand gradient
+export const MENTOR_PILL = 'rounded-full px-[22px] py-[11px] text-90 font-[650]';
 
 function CardAction(props: { mentor: Mentor; name: string; isFull: boolean }) {
   const mentorUserId = () => props.mentor.user || props.mentor.user_id || props.mentor.id;
   return (
     <Switch
       fallback={
-        <Button size="small" class={`${FOOTER_BUTTON} max-md:h-[38px] max-md:w-full`} disabled={props.isFull} onClick={() => openMentorContactModal(mentorUserId(), props.name)}>
+        <Button class={`${FOOTER_BUTTON} ${MENTOR_PILL} max-md:h-[38px] max-md:w-full`} disabled={props.isFull} onClick={() => openMentorContactModal(mentorUserId(), props.name)}>
           {props.isFull ? t('mentoring_btn_full', 'Fully booked') : t('mentoring_btn_contact', 'Contact anonymously')}
         </Button>
       }

@@ -294,7 +294,7 @@ function ClosedBar() {
         <span>{text()}</span>
       </div>
       <Show when={!paneThread()?.blocked || paneThread()?.blockedByMe}>
-        <Button size="small" class="max-md:h-[42px] max-md:w-full" onClick={() => void toggleCloseCurrentThread('active')}>
+        <Button size="small" class="rounded-full font-bold max-md:h-[42px] max-md:w-full" onClick={() => void toggleCloseCurrentThread('active')}>
           <Icon name="undo" size={15} />
           <span>{t('mentoring_chat_reopen', 'Reopen')}</span>
         </Button>
