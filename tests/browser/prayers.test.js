@@ -1,6 +1,7 @@
 // Prayer requests in the browser: sharing (with the name or anonymously), what the others see at once, the filter,
 // extending and removing one's own, a moderator removing another's, a share and a removal the server refuses, a first
-// load that fails and a later one that fails, an answer the page cannot draw.
+// load that fails and a later one that fails, an answer the page cannot draw, "Read more" under a long request (also
+// once a narrower window makes it long).
 const { describe, test, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { skipReason, startApp, until } = require('./harness');
@@ -169,5 +170,22 @@ describe('prayer requests (browser)', { skip: skipReason || false }, () => {
     broken = false;
     await list(max.page).getByRole('button', { name: 'Try again' }).click();
     await list(max.page).getByText('Patience with my neighbours').waitFor();
+  });
+
+  test('"Read more" under a request longer than four lines, also once a narrower window makes it so', async () => {
+    const { http } = app;
+    // Three lines in the wide window, more than four on a phone
+    const text = `For the youth weekend: ${'that everyone arrives safely and the days are good, '.repeat(4).trim()}`;
+    await http.ok(http.call('max', 'POST', '/api/prayers', { text, anonymous: false, duration: 'week' }));
+    const max = await app.signIn('max');
+    await max.go('/prayers');
+    const card = list(max.page).getByRole('button', { name: /For the youth weekend/ });
+    await card.waitFor();
+    const readMore = card.locator('button', { hasText: 'Read more' });
+    assert.equal(await readMore.count(), 0, 'the wide window shows all of it');
+    await max.page.setViewportSize({ width: 360, height: 800 });
+    await readMore.waitFor();
+    await readMore.click();
+    await card.locator('button', { hasText: 'Show less' }).waitFor();
   });
 });

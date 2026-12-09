@@ -1,6 +1,6 @@
 // The prayer requests tab: each request as its own quiet card - the words first, who and when small above. Own
 // requests (and every request for moderators) open their options with a tap.
-import { For, Show, createSignal, onSettled } from 'solid-js';
+import { For, Show, createEffect, createSignal, onSettled } from 'solid-js';
 import { t } from '../../app/i18n';
 import { Avatar } from '../../ui/Avatar';
 import { Icon } from '../../ui/Icon';
@@ -114,13 +114,26 @@ function PrayerRow(props: { prayer: Prayer }) {
   );
 }
 
+// A request shows four lines until "Read more"
+const FOUR_LINES = 'line-clamp-4';
+
 /** The request: long ones show four lines, "Read more" opens the rest in place. */
 function PrayerText(props: { text: string }) {
   const [clamped, setClamped] = createSignal(false);
   const [expanded, setExpanded] = createSignal(false);
   let el: HTMLSpanElement | undefined;
+  // Whether the four lines hide some of it (measured only while they show): again whenever the text or its width
+  // changes (a narrower window, the tab shown again) - the list used to be measured on every drawing
+  const measure = () => {
+    if (el?.classList.contains(FOUR_LINES)) setClamped(el.scrollHeight > el.clientHeight + 2);
+  };
+  createEffect(() => props.text, () => measure());
   onSettled(() => {
-    if (el) setClamped(el.scrollHeight > el.clientHeight + 2);
+    measure();
+    if (!el || !('ResizeObserver' in window)) return;
+    const observer = new ResizeObserver(() => measure());
+    observer.observe(el);
+    return () => observer.disconnect();
   });
   return (
     <>
@@ -128,7 +141,7 @@ function PrayerText(props: { text: string }) {
         ref={el}
         class={[
           'text-95 leading-[1.6] tracking-[-0.005em] whitespace-pre-wrap text-text [overflow-wrap:anywhere]',
-          expanded() ? 'block' : 'line-clamp-4'
+          expanded() ? 'block' : FOUR_LINES
         ]}
       >
         {props.text}
