@@ -213,7 +213,7 @@ const ROUTE_TABS: Record<string, () => TabId> = {
   finances: () => (canViewFinances() ? 'finances' : 'user-finances'),
   events: () => 'events', mentoring: () => 'mentoring', extras: () => 'hub', songbook: () => 'songbook',
   ai: () => 'ai-chat', polls: () => 'polls', prayers: () => 'prayers', media: () => 'media', system: () => 'super-admin-settings',
-  settings: () => 'settings'
+  settings: () => 'settings', 'user-settings': () => 'settings'
 };
 // Old #links → paths
 const LEGACY_HASHES: Record<string, string> = {
