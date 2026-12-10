@@ -1,10 +1,12 @@
-// The event page, view mode: picture (or a band of glass spheres), title and organizer, when and where, the
-// description, registration, the plan (duty roster, order of service) and the management buttons.
+// The event page, view mode: picture (or a band of glass spheres), title and organizer, when and where; then the
+// description, registration and the management buttons - in the tab "Info" beside the tab "Plan" (duty roster, order
+// of service) where the viewer sees the event's plan.
 import type { JSX } from '@solidjs/web';
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { findGroup } from '../../app/groups';
 import { t } from '../../app/i18n';
 import { Icon } from '../../ui/Icon';
+import { PillTabs } from '../../ui/PillTabs';
 import { EventPlan, openEventShare } from './plan/api';
 import { formatEventDateSpanCompact, eventTimeRange, isEventKind, isMapPlace, isMultiDay, mapsUrl } from './format';
 import { renderMarkdown } from '../../ui/markdown';
@@ -205,7 +207,7 @@ export function InfoCells(props: { event: EventFacts }) {
   );
 }
 
-/** The description (Markdown); a long one is clamped behind "Show more". */
+/** The description (Markdown); a long one is clamped behind "Show more", none says so. */
 export function Description(props: { text: string }) {
   let wrap!: HTMLDivElement;
   const [clamp, setClamp] = createSignal<'off' | 'clamped' | 'open'>('off');
@@ -236,7 +238,9 @@ export function Description(props: { text: string }) {
           }
         ]}
       >
-        <div class="event-markdown break-words text-90 leading-[1.6] text-text">{nodes()}</div>
+        <Show when={props.text} fallback={<p class="text-90 text-text-secondary">{t('events_no_description', 'No description yet.')}</p>}>
+          <div class="event-markdown break-words text-90 leading-[1.6] text-text">{nodes()}</div>
+        </Show>
       </div>
       <Show when={clamp() !== 'off'}>
         <button
@@ -279,6 +283,61 @@ function AdminBar() {
   );
 }
 
+/**
+ * The tabs Info and Plan with the one chosen below them. Scrolled past, they stay pinned under the top on glass, the
+ * event's title beside the back button; a tab chosen there opens from its start. The part is at least as high as the
+ * page under the pinned tabs, so a short tab keeps them where they are. Pinned, they stand under a row as high as the
+ * floating back button's (its top, 42px, 8px of air): 62px and the safe area from the top on phones, 78px from md -
+ * as the scroll margin says; sticky counts from below the page body's top padding (12px and the safe area / 28px).
+ */
+function EventTabs(props: { title: string; info: JSX.Element; plan: JSX.Element }) {
+  const [tab, setTab] = createSignal<'info' | 'plan'>('info');
+  const [pinned, setPinned] = createSignal(false);
+  let part!: HTMLDivElement;
+  let tabs!: HTMLDivElement;
+  onSettled(() => {
+    // The page's scrolling body (EventDialog); the tabs are pinned once they reach where sticky holds them
+    const page = part.parentElement!;
+    const update = () => {
+      const at = tabs.getBoundingClientRect().top - page.getBoundingClientRect().top;
+      setPinned(at <= parseFloat(getComputedStyle(page).paddingTop) + parseFloat(getComputedStyle(tabs).top) + 0.5);
+    };
+    page.addEventListener('scroll', update, { passive: true });
+    return () => page.removeEventListener('scroll', update);
+  });
+  const choose = (next: 'info' | 'plan') => {
+    setTab(next);
+    if (pinned()) part.scrollIntoView({ block: 'start' });
+  };
+  return (
+    <div ref={part} class="flex min-h-[calc(100%-50px)] scroll-mt-[calc(62px+env(safe-area-inset-top,0px))] flex-col gap-4 md:scroll-mt-[78px]">
+      <div ref={tabs} class="sticky top-[50px] z-20 -mx-5 px-5">
+        {/* The glass from the top of the screen down to below the tabs, with the title beside the back button */}
+        <div
+          aria-hidden="true"
+          class={[
+            'absolute inset-x-0 -bottom-2.5 -z-10 h-[calc(100%+72px+env(safe-area-inset-top,0px))] border-b border-hairline bg-[var(--frost-surface)] pt-[calc(12px+env(safe-area-inset-top,0px))] pr-5 pl-[76px] transition-opacity duration-150 [backdrop-filter:var(--frost)] md:h-[calc(100%+88px)] md:pt-7',
+            pinned() ? 'opacity-100' : 'pointer-events-none opacity-0'
+          ]}
+        >
+          <span class="block truncate text-100 leading-[42px] font-bold text-text">{props.title}</span>
+        </div>
+        <PillTabs
+          value={tab()}
+          onChange={choose}
+          options={[
+            { value: 'info', label: t('events_tab_info', 'Info'), icon: <Icon name="info" /> },
+            { value: 'plan', label: t('events_tab_plan', 'Plan'), icon: <Icon name="clock" /> }
+          ]}
+        />
+      </div>
+      <Show when={tab() === 'plan'} fallback={props.info}>
+        {props.plan}
+      </Show>
+    </div>
+  );
+}
+
 export function DetailView() {
   const ev = () => currentDetailEvent()!;
   const image = () => eventImage(ev());
@@ -286,6 +345,20 @@ export function DetailView() {
   const [imageFailed, setImageFailed] = createSignal('');
   const hasImage = () => !!image() && imageFailed() !== image();
   const description = () => (ev().description || '').trim();
+  // Under the tabs the infos always start with the description, if need be saying there is none yet
+  const info = (tabbed: boolean) => (
+    <>
+      <Show when={description() || tabbed}>
+        <Description text={description()} />
+      </Show>
+      <Show when={ev().requiresRegistration}>
+        <RegistrationCard event={ev()} />
+      </Show>
+      <Show when={ev().canEdit}>
+        <AdminBar />
+      </Show>
+    </>
+  );
   return (
     <>
       <Show when={hasImage()} fallback={<SphereBand />}>
@@ -294,16 +367,9 @@ export function DetailView() {
       <TopBadges event={ev()} onImage={hasImage()} />
       <TitleBlock event={ev()} />
       <InfoCells event={ev()} />
-      <Show when={description()}>
-        <Description text={description()} />
-      </Show>
-      <Show when={ev().requiresRegistration}>
-        <RegistrationCard event={ev()} />
-      </Show>
-      {/* The duty roster and the order of service (shown when the event's plan may be seen) */}
-      <EventPlan event={ev()} />
-      <Show when={ev().canEdit}>
-        <AdminBar />
+      {/* The plan (duty roster, order of service) in a tab of its own where it may be seen */}
+      <Show when={ev().canAccessDutyPlan} fallback={info(false)}>
+        <EventTabs title={ev().title} info={info(true)} plan={<EventPlan event={ev()} />} />
       </Show>
     </>
   );

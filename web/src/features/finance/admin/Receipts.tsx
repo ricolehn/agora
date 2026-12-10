@@ -1,6 +1,7 @@
 // Receipts of bookings and requests: loaded with the session (object URLs, revoked when no longer shown), a picture
 // opens large in its own dialog (receipt-preview-modal), a PDF in the browser's viewer. ReceiptList shows the
-// receipts of a record, ReceiptFileRow is one receipt as a compact row (lists to manage receipts in).
+// receipts of a request, ReceiptStrip those of a booking as previews, ReceiptFileRow is one receipt as a compact row
+// (lists to manage receipts in).
 import type { JSX } from '@solidjs/web';
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
 import { fetchReceiptImage } from '../../../app/receipts';
@@ -28,6 +29,12 @@ const [preview, setPreview] = createSignal<{ title: string; url: string; filenam
 export function showReceiptImage(title: string, url: string, filename: string) {
   setPreview({ title: title || t('receipt', 'Receipt'), url, filename });
   openModal('receipt-preview-modal');
+}
+
+/** Opens a loaded receipt: a picture large, a PDF in the browser's viewer. */
+export function openReceiptFile(url: string, filename: string) {
+  if (isPdfReceipt(filename)) window.open(url, '_blank', 'noopener');
+  else showReceiptImage(t('receipt', 'Receipt'), url, filename);
 }
 
 function download(url: string, filename: string) {
@@ -130,7 +137,7 @@ function ReceiptCard(props: { url: string; filename: string }) {
   );
 }
 
-type ReceiptUrls = { status: 'loading' | 'done' | 'error'; urls: string[] };
+export type ReceiptUrls = { status: 'loading' | 'done' | 'error'; urls: string[] };
 
 /** Object URLs of [filenames] while the caller is mounted ('loading' until all are there, 'error' if one failed). */
 export function useReceiptUrls(filenames: () => string[]): () => ReceiptUrls {
@@ -168,45 +175,54 @@ export function useReceiptUrls(filenames: () => string[]): () => ReceiptUrls {
   };
 }
 
-export interface ReceiptListProps {
-  /** The receipt field of a record: a JSON list, a list or comma separated names. */
-  receipt: unknown;
-  /** 'details': a booking's dialog (big spinner, a heading over the cards); 'request': the request dialog. */
-  variant: 'details' | 'request';
-}
-
-/** The receipts of a booking or request as cards: a picture opens large, a PDF in the browser. */
-export function ReceiptList(props: ReceiptListProps) {
+/** The receipts of a request as cards (receipt: its field - a JSON list, a list or comma separated names): a picture
+ *  opens large, a PDF in the browser. */
+export function ReceiptList(props: { receipt: unknown }) {
   const filenames = () => parseReceipts(props.receipt);
   const receipts = useReceiptUrls(filenames);
-  const details = () => props.variant === 'details';
-  const note = (text: string, danger = false): JSX.Element => (
-    <div
-      class={[
-        danger ? 'text-danger' : 'text-text-secondary',
-        details() ? ['text-center', { 'text-90': !danger }] : 'mt-2.5 text-80'
-      ]}
-    >
-      {text}
-    </div>
-  );
+  const note = (text: string, danger = false) => <div class={['mt-2.5 text-80', danger ? 'text-danger' : 'text-text-secondary']}>{text}</div>;
   return (
     <Switch>
       <Match when={receipts().status === 'loading'}>
-        <Spinner class={details() ? 'mx-auto my-5' : 'mx-auto my-2.5'} />
-        <div class={['text-center', { 'text-80 text-text-secondary': !details() }]}>{t('loading_receipts', 'Loading receipt(s)...')}</div>
+        <Spinner class="mx-auto my-2.5" />
+        <div class="text-center text-80 text-text-secondary">{t('loading_receipts', 'Loading receipt(s)...')}</div>
       </Match>
       <Match when={receipts().status === 'error'}>{note(t('error_loading_receipts', 'Receipt(s) could not be loaded.'), true)}</Match>
       <Match when={!filenames().length}>{note(t('no_receipts', 'No receipts available.'))}</Match>
       <Match when={receipts().status === 'done'}>
-        <Show when={details()}>
-          <div class="mb-2.5 font-semibold">{t('details_receipts', 'Receipts')}</div>
-        </Show>
-        <div class={['flex flex-col gap-[15px]', { 'mt-2.5': !details() }]}>
+        <div class="mt-2.5 flex flex-col gap-[15px]">
           <For each={receipts().urls}>{(url, i) => <ReceiptCard url={url} filename={filenames()[i()]} />}</For>
         </div>
       </Match>
     </Switch>
+  );
+}
+
+/** The receipts of a booking as previews in a row (it scrolls when there are many); a tap opens one. */
+export function ReceiptStrip(props: { files: string[]; receipts: ReceiptUrls }) {
+  return (
+    <Show when={props.receipts.status !== 'error'} fallback={<div class="text-80 text-danger">{t('error_loading_receipts', 'Receipt(s) could not be loaded.')}</div>}>
+      <div class="flex gap-2 overflow-x-auto">
+        <For each={props.files}>
+          {(file, i) => (
+            <button
+              type="button"
+              class="flex size-[72px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[14px] border border-border-light bg-surface-alt p-0 text-text-secondary focus-visible:shadow-ring focus-visible:outline-none"
+              aria-label={`${t('receipt', 'Receipt')} ${i() + 1}`}
+              onClick={() => props.receipts.urls[i()] && openReceiptFile(props.receipts.urls[i()], file)}
+            >
+              <Show when={props.receipts.urls[i()]} fallback={<Spinner size={18} />}>
+                {url => (
+                  <Show when={!isPdfReceipt(file)} fallback={<Icon name="file" size={24} />}>
+                    <img src={url()} alt="" class="size-full object-cover" />
+                  </Show>
+                )}
+              </Show>
+            </button>
+          )}
+        </For>
+      </div>
+    </Show>
   );
 }
 

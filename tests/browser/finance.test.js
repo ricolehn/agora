@@ -160,7 +160,8 @@ describe('finances (browser)', { skip: skipReason || false }, () => {
     await theo.page.getByRole('button', { name: 'Clear search' }).click();
     await history(theo.page).getByText('Anna Giver').click();
     const details = theo.page.locator('#transaction-details-modal');
-    await details.getByText('For the roof').waitFor();
+    // The note peeks out of the folded details
+    await details.locator('summary').getByText('For the roof').waitFor();
     assert.match(await details.innerText(), /Anna Giver/);
   });
 

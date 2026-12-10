@@ -1,13 +1,10 @@
 // The finances overview: the open requests, the cash balance, and the history of all bookings (newest first, grouped
 // by day, 150 at a time, searchable). A booking opens with its details.
 import { For, Match, Show, Switch } from 'solid-js';
-import { people, users } from '../../../app/data';
 import { euro, formatDateFast, t } from '../../../app/i18n';
-import { fullName } from '../../../app/util';
-import { Avatar } from '../../../ui/Avatar';
 import { Button } from '../../../ui/Button';
 import { SearchInput, Skeleton } from '../../../ui/feedback';
-import { Icon, type IconName } from '../../../ui/Icon';
+import { Icon } from '../../../ui/Icon';
 import { RequestsCard } from './RequestsCard';
 import { pendingRequests } from './requests';
 import { openExportReport } from './report';
@@ -15,54 +12,10 @@ import {
   balance, historySearch, historyView, loadMoreHistory, setHistorySearch, transactionTotal, transactions, txColor, txSign,
   type Transaction
 } from './state';
-import { showTransactionDetails } from './TransactionDetailsDialog';
+import { TransactionIcon, showTransactionDetails } from './TransactionDetailsDialog';
 import { onActivateKey } from '../../../ui/keys';
 
-const TX_ICONS: Record<string, IconName> = { pay: 'person', don: 'heart', exp: 'dollar' };
-const TX_TINTS: Record<string, string> = {
-  pay: 'bg-[rgba(16,185,129,0.15)] text-success',
-  don: 'bg-[rgba(139,92,246,0.15)] text-[#8b5cf6]',
-  exp: 'bg-[rgba(239,68,68,0.15)] text-danger'
-};
 const txDateLabel = (tx: Transaction) => (tx.date ? formatDateFast(tx.date) : t('no_date', 'No date'));
-
-// Expenses only store the issuer's name: the account behind it, for the profile picture
-function uidForName(name: unknown): string | null {
-  const wanted = String(name || '').trim().toLowerCase();
-  if (!wanted) return null;
-  const person = people().find(p => p.uid && String(p.name || '').trim().toLowerCase() === wanted);
-  if (person) return person.uid!;
-  const account = users().find(u => String(fullName(u) || '').trim().toLowerCase() === wanted);
-  return account ? account.uid || account.id || null : null;
-}
-const txAvatarUid = (tx: Transaction) => (tx.type === 'pay' ? tx.personUid : tx.type === 'exp' ? uidForName(tx.who) : null) || null;
-
-/** The round symbol of a booking: the person's picture (initials without one), else the symbol of its kind. */
-function TransactionIcon(props: { tx: Transaction }) {
-  const kind = () => (TX_ICONS[props.tx.type] ? props.tx.type : 'exp');
-  return (
-    <Show
-      when={txAvatarUid(props.tx)}
-      fallback={
-        <div class={['mr-4 flex size-10 shrink-0 items-center justify-center rounded-full', TX_TINTS[kind()]]}>
-          <Icon name={TX_ICONS[kind()]} size={20} />
-        </div>
-      }
-    >
-      {uid => (
-        <div class="relative mr-4 size-10 shrink-0">
-          <Avatar uid={uid()} name={props.tx.who} size={40} initialsClass="text-85" />
-          {/* Expenses keep a small red badge on the picture, so they stay recognisable at a glance */}
-          <Show when={props.tx.type === 'exp'}>
-            <span class="absolute -right-[3px] -bottom-[3px] flex size-[18px] items-center justify-center rounded-full border-2 border-surface bg-danger text-white">
-              <Icon name="dollar" size={10} strokeWidth={2.8} />
-            </span>
-          </Show>
-        </div>
-      )}
-    </Show>
-  );
-}
 
 const TRANS_ITEM =
   'relative z-[2] mb-3 flex items-center justify-between rounded-2xl border border-hairline bg-surface p-4 text-95 shadow-card dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),var(--shadow)]';
@@ -88,7 +41,7 @@ function TransactionRow(props: { tx: Transaction }) {
       onKeyDown={e => onActivateKey(e, () => open())}
     >
       <div class="flex min-w-0 flex-1 items-center">
-        <TransactionIcon tx={props.tx} />
+        <TransactionIcon tx={props.tx} class="mr-4" />
         <div class="flex min-w-0 flex-1 flex-col">
           <span class="truncate font-semibold">{props.tx.who}</span>
           <Show when={props.tx.description?.trim() || props.tx.receipt}>

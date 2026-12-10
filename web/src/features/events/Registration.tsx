@@ -1,5 +1,6 @@
-// The registration card of the event page: places taken (and the minimum), my status or the register button, and
-// the participants (removable by those who may edit the event; guests without an account are marked).
+// The registration card of the event page: places taken (and the minimum), how the registration ended once the event
+// is over, and the participants (removable by those who may edit the event; guests without an account are marked).
+// Signing up and off happens in the bar at the page's foot (SignUpBar) as long as one can.
 import type { JSX } from '@solidjs/web';
 import { For, Show, createDeferred } from 'solid-js';
 import { apiJson } from '../../app/api';
@@ -9,6 +10,7 @@ import { Avatar } from '../../ui/Avatar';
 import { Button } from '../../ui/Button';
 import { ProgressBar } from '../../ui/feedback';
 import { Icon, type IconName } from '../../ui/Icon';
+import { formatEventDateSpanCompact, eventTimeRange } from './format';
 import { eventAction, isEventPast, toggleEventRegistration, type AppEvent } from './store';
 import type { Attendee, AttendeeList, EventFacts } from './types';
 
@@ -32,14 +34,14 @@ export function capacityText(ev: EventFacts) {
 }
 
 /** The bar of places taken (only with a maximum). */
-export function CapacityBar(props: { event: EventFacts }) {
+export function CapacityBar(props: { event: EventFacts; class?: string }) {
   const max = () => props.event.maxParticipants || 0;
   const count = () => props.event.registeredCount || 0;
   const full = () => max() > 0 && count() >= max();
   return (
     <Show when={max() > 0}>
       <ProgressBar
-        class="mt-3 border border-border-light"
+        class={['border border-border-light', props.class ?? 'mt-3']}
         fill={full() ? 'bg-[linear-gradient(90deg,#f59e0b_0%,#ef4444_100%)]' : undefined}
         percent={(count() / max()) * 100}
       />
@@ -199,58 +201,77 @@ function AttendeesList(props: { event: AppEvent; attendees: Attendees | null }) 
   );
 }
 
-/** My status (registered / waiting list / over) or the button to register or join the waiting list. */
-function RegistrationAction(props: { event: AppEvent }) {
-  const status = () => props.event.myRegistration?.status;
-  const toggle = (current: string) => void toggleEventRegistration(props.event.id, current);
+/** Once the event is over (no sign-up bar any more): how the registration ended. */
+function RegistrationEnded(props: { event: AppEvent }) {
+  const was = () => props.event.myRegistration?.status === 'registered';
   return (
     <div class="mt-3.5">
-      <Show
-        when={!isEventPast(props.event)}
-        fallback={
-          <RegBanner
-            kind="past"
-            icon={status() === 'registered' ? 'check' : 'clock'}
-            title={status() === 'registered' ? t('events_reg_was_registered', 'You were registered') : t('events_reg_closed', 'Registration has closed')}
-            sub={t('events_reg_event_over', 'The event is over.')}
-          />
-        }
-      >
-        <Show when={status() === 'registered'}>
-          <RegBanner
-            kind="registered"
-            icon="check"
-            title={t('events_reg_you_are_registered', 'You are registered')}
-            sub={t('events_reg_looking_forward', 'We look forward to seeing you!')}
-            action={<RegBannerAction onClick={() => toggle('registered')}>{t('events_reg_unregister', 'Unregister')}</RegBannerAction>}
-          />
-        </Show>
-        <Show when={status() === 'waitlist'}>
-          <RegBanner
-            kind="waitlist"
-            icon="clock"
-            title={t('events_reg_on_waitlist', 'You are on the waiting list')}
-            sub={t('events_reg_waitlist_hint', 'You will move up as soon as a place becomes free.')}
-            action={<RegBannerAction onClick={() => toggle('waitlist')}>{t('events_reg_leave', 'Leave')}</RegBannerAction>}
-          />
-        </Show>
-        <Show when={status() !== 'registered' && status() !== 'waitlist'}>
-          <Show
-            when={props.event.isFull}
-            fallback={
-              <Button variant="primary" block class="gap-2" onClick={() => toggle('none')}>
-                <Icon name="check" size={15} strokeWidth={2.5} />
-                <span>{t('events_reg_register', 'Register')}</span>
-              </Button>
-            }
-          >
-            <Button variant="secondary" block class="gap-2" onClick={() => toggle('none')}>
-              <Icon name="clock" size={15} />
-              <span>{t('events_reg_join_waitlist', 'Join the waiting list')}</span>
-            </Button>
+      <RegBanner
+        kind="past"
+        icon={was() ? 'check' : 'clock'}
+        title={was() ? t('events_reg_was_registered', 'You were registered') : t('events_reg_closed', 'Registration has closed')}
+        sub={t('events_reg_event_over', 'The event is over.')}
+      />
+    </div>
+  );
+}
+
+/** The bar at the foot of the event page while one can still sign up: my state or the places left, the one thing to do. */
+export function SignUpBar(props: { event: AppEvent }) {
+  const ev = () => props.event;
+  const status = () => ev().myRegistration?.status;
+  const signedUp = () => status() === 'registered' || status() === 'waitlist';
+  const max = () => ev().maxParticipants || 0;
+  const count = () => ev().registeredCount || 0;
+  const state = () =>
+    status() === 'registered'
+      ? { text: t('events_signed_up', "You're in"), color: 'text-success' }
+      : status() === 'waitlist'
+        ? { text: t('home_waitlist', 'Waiting list'), color: 'text-warning' }
+        : ev().isFull
+          ? { text: t('events_status_full', 'Fully booked'), color: 'text-danger' }
+          : max()
+            ? { text: t('events_places_left', 'Places left: {count}', { count: Math.max(0, max() - count()) }), color: 'text-text' }
+            : { text: t('events_registered_count', '{count} registered', { count: count() }), color: 'text-text' };
+  const action = () =>
+    status() === 'registered'
+      ? t('events_reg_unregister', 'Unregister')
+      : status() === 'waitlist'
+        ? t('events_reg_leave', 'Leave')
+        : ev().isFull
+          ? t('home_waitlist', 'Waiting list')
+          : t('events_reg_register', 'Register');
+  return (
+    <div class="flex shrink-0 items-center gap-3 border-t border-hairline bg-[var(--frost-surface)] px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] [backdrop-filter:var(--frost)]">
+      <div class="flex min-w-0 flex-1 flex-col gap-1">
+        <strong class={['flex items-center gap-1 text-95 font-bold', state().color]}>
+          <Show when={status() === 'registered'}>
+            <Icon name="check" size={16} strokeWidth={2.5} class="shrink-0" />
           </Show>
+          <span class="truncate">{state().text}</span>
+        </strong>
+        {/* How full it is while one can still sign up; once in, when it is */}
+        <Show
+          when={max() && !signedUp()}
+          fallback={
+            <span class="truncate text-80 text-text-secondary">
+              {[formatEventDateSpanCompact(ev().date, ev().endDate), eventTimeRange(ev())].filter(Boolean).join(' · ')}
+            </span>
+          }
+        >
+          <CapacityBar event={ev()} class="w-[150px] max-w-full" />
         </Show>
-      </Show>
+      </div>
+      <Button
+        variant={signedUp() || ev().isFull ? 'secondary' : 'primary'}
+        class="gap-2"
+        onClick={() => void toggleEventRegistration(ev().id, status() || 'none')}
+      >
+        <Show when={!signedUp()}>
+          <Icon name={ev().isFull ? 'clock' : 'check'} size={15} strokeWidth={2.5} />
+        </Show>
+        <span>{action()}</span>
+      </Button>
     </div>
   );
 }
@@ -293,7 +314,9 @@ export function RegistrationCard(props: { event: AppEvent }) {
   return (
     <div class="rounded-[20px] border border-border-light bg-surface px-4 py-3.5 shadow-card">
       <RegistrationHead event={props.event} />
-      <RegistrationAction event={props.event} />
+      <Show when={isEventPast(props.event)}>
+        <RegistrationEnded event={props.event} />
+      </Show>
       <AttendeesList event={props.event} attendees={attendees()} />
     </div>
   );

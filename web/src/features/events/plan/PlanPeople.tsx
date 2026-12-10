@@ -6,7 +6,7 @@ import { isCurrentUser } from '../../../app/session';
 import { Avatar } from '../../../ui/Avatar';
 import { Button } from '../../../ui/Button';
 import { Icon } from '../../../ui/Icon';
-import { appEvents, hasDutyAssignee, respondToDutyRequest } from '../store';
+import { hasDutyAssignee, respondToDutyRequest } from '../store';
 import type { Duty } from './program';
 
 const asked = (d: Duty) => d.status === 'requested' || d.status === 'declined';
@@ -81,17 +81,12 @@ export function PlanNames(props: { duties: Duty[] }) {
   );
 }
 
-/** A request to the viewer: the answer stays right in the row. onAnswered: once the answer is saved. */
-export function PlanAnswer(props: { duties: Duty[]; onAnswered?: () => void }) {
+/** A request to the viewer: the answer stays right in the row. */
+export function PlanAnswer(props: { duties: Duty[] }) {
   const mine = () => props.duties.find(d => d.status === 'requested' && isCurrentUser(d.requestedUser));
-  const answer = async (e: MouseEvent, dutyId: string, action: 'accept' | 'decline') => {
+  const answer = (e: MouseEvent, dutyId: string, action: 'accept' | 'decline') => {
     e.stopPropagation();
-    await respondToDutyRequest(dutyId, action);
-    // Saved: the reloaded events no longer ask (a failed answer leaves the request open)
-    const duty = appEvents()
-      .flatMap(ev => ev.duties || [])
-      .find((d: Duty) => d.id === dutyId);
-    if (duty?.status !== 'requested') props.onAnswered?.();
+    void respondToDutyRequest(dutyId, action);
   };
   return (
     <Show when={mine()}>
@@ -99,11 +94,11 @@ export function PlanAnswer(props: { duties: Duty[]; onAnswered?: () => void }) {
         <span class="mt-1 flex flex-col items-start gap-1.5 text-80 font-bold text-[#b45309] dark:text-[#fbbf24]">
           <span>{t('duty_you_were_requested', 'You have been requested')}</span>
           <span class="flex flex-wrap gap-1.5">
-            <Button size="tiny" onClick={e => void answer(e, duty().id, 'accept')}>
+            <Button size="tiny" onClick={e => answer(e, duty().id, 'accept')}>
               <Icon name="check" size={13} strokeWidth={2.5} />
               <span>{t('duty_btn_accept', 'Accept')}</span>
             </Button>
-            <Button size="tiny" variant="secondary" onClick={e => void answer(e, duty().id, 'decline')}>
+            <Button size="tiny" variant="secondary" onClick={e => answer(e, duty().id, 'decline')}>
               {t('request_btn_reject', 'Reject')}
             </Button>
           </span>

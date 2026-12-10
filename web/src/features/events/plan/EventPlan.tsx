@@ -1,10 +1,11 @@
-// The plan card of the event dialog: collapsed (title, "x of y filled", bar), opened the order of service as a
-// timeline and the tasks without a time in their own box. Editors tap a row to open its entry, "+" adds one.
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+// The plan of the event page (its tab "Plan", straight on the page): title, "x of y filled" and the bar, the order of
+// service as a timeline and the tasks without a time under "During the event". Editors tap a row to open its entry,
+// "+" adds one.
+import { For, Show, createEffect, createMemo } from 'solid-js';
 import { t } from '../../../app/i18n';
 import { groupBy } from '../../../app/util';
 import { ProgressBar } from '../../../ui/feedback';
-import { Icon } from '../../../ui/Icon';
+import { Icon, type IconName } from '../../../ui/Icon';
 import { appEvents, type AppEvent } from '../store';
 import { openPlanEntry } from './entry';
 import { PlanAnswer, PlanNames } from './PlanPeople';
@@ -53,9 +54,7 @@ function PlanRow(props: {
   editable: boolean;
   timeline: boolean;
   first: boolean;
-  boxed: boolean;
   onOpen: () => void;
-  onAnswered: () => void;
 }) {
   const song = () => (props.row.item ? programSong(props.row.item) : null);
   const songKey = () => props.row.item?.songKey || song()?.key || '';
@@ -73,9 +72,8 @@ function PlanRow(props: {
             props.timeline,
           // Tasks: a hairline between the rows
           "before:absolute before:top-0 before:right-1.5 before:left-1.5 before:h-px before:bg-border-light before:content-['']": !props.timeline && !props.first,
-          'cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary': props.editable,
-          'hover:bg-surface-alt': props.editable && !props.boxed,
-          'hover:bg-surface': props.editable && props.boxed
+          'cursor-pointer transition-colors duration-150 hover:bg-surface-alt focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary':
+            props.editable
         }
       ]}
       role={props.editable ? 'button' : undefined}
@@ -130,7 +128,7 @@ function PlanRow(props: {
         <Show when={props.row.note}>
           <span class="text-80 whitespace-pre-wrap text-text-secondary italic [overflow-wrap:anywhere]">{props.row.note}</span>
         </Show>
-        <PlanAnswer duties={props.row.duties} onAnswered={props.onAnswered} />
+        <PlanAnswer duties={props.row.duties} />
       </span>
     </div>
   );
@@ -139,6 +137,16 @@ function PlanRow(props: {
 /** The key of a song (a small pill). */
 export function ProgramKey(props: { value: string }) {
   return <span class="shrink-0 rounded-full bg-brand/12 px-2 py-px text-72 font-extrabold text-brand-deep">{props.value}</span>;
+}
+
+/** A part of the plan: its sign and its name in capitals, in the part's colour ("ORDER OF SERVICE", "DURING THE EVENT"). */
+function PlanHeading(props: { icon: IconName; color: string; children: string }) {
+  return (
+    <div class={['mb-1 flex items-center gap-2 text-75 font-extrabold tracking-[0.06em] uppercase', props.color]}>
+      <Icon name={props.icon} size={15} strokeWidth={2.2} class="shrink-0" />
+      <span>{props.children}</span>
+    </div>
+  );
 }
 
 /** The plan of an event (duty roster and order of service) for those who may see it. */
@@ -152,7 +160,6 @@ export function EventPlan(props: { event: AppEvent }) {
     void loadProgram(id);
     return () => clearShownPlan(id);
   });
-  const [open, setOpen] = createSignal(false);
   const items = () => programItems(ev()?.id);
   const duties = (): Duty[] => ev()?.duties || [];
   const header = () => planHeader(ev(), items());
@@ -160,104 +167,88 @@ export function EventPlan(props: { event: AppEvent }) {
   const rows = createMemo(() => planRows(ev(), items()));
   const editable = () => !!ev()?.canEdit;
   const both = () => rows().order.length > 0 && rows().tasks.length > 0;
-  // An answered request closes the card again: its summary shows the new state
-  const collapse = () => setOpen(false);
 
   return (
     <Show when={ev()?.canAccessDutyPlan}>
       <div id="detail-modal-duties-box">
-        <details
-          id="detail-modal-duties-details"
-          class="rounded-[20px] border border-border-light bg-surface px-4 py-[14px] shadow-card"
-          open={open()}
-          onToggle={e => setOpen(e.currentTarget.open)}
-        >
-          <summary class="flex min-w-0 cursor-pointer list-none items-center gap-3 select-none [&::-webkit-details-marker]:hidden">
-            <div class="flex size-[38px] shrink-0 items-center justify-center rounded-xl bg-[rgba(99,102,241,0.14)] text-[#6366f1] dark:text-[#818cf8]">
-              <Icon name="roster" size={18} />
-            </div>
-            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="text-100 font-extrabold text-text">{header().title}</span>
-              <span class="text-82 text-text-secondary">{header().meta}</span>
-            </div>
-            <span class={['inline-flex text-text-secondary transition-transform duration-200 ease-in-out', { 'rotate-180': open() }]}>
-              <Icon name="chevronDown" size={14} strokeWidth={2.5} />
-            </span>
-          </summary>
-          <Show when={duties().length}>
-            <ProgressBar
-              class="mt-3 border border-border-light"
-              fill={filled() === duties().length ? 'bg-gradient-primary' : 'bg-[linear-gradient(90deg,#818cf8_0%,#6366f1_100%)]'}
-              percent={(filled() / duties().length) * 100}
-            />
-          </Show>
-          <div class="mt-1.5 flex flex-col">
-            <Show
-              when={rows().order.length || rows().tasks.length}
-              fallback={
-                <div class="pt-2.5 pb-1 text-85 text-text-secondary">
-                  {editable() ? t('plan_empty_manager', 'Add what happens and who helps – with “+” below.') : t('duty_empty_member', 'No duties for this event.')}
-                </div>
-              }
-            >
-              <div class="flex flex-col gap-2.5">
-                <Show when={rows().order.length}>
-                  <div class="flex flex-col">
-                    <Show when={both()}>
-                      <div class="mb-1 flex items-center gap-2 text-75 font-extrabold tracking-[0.06em] text-[#0284c7] uppercase dark:text-[#38bdf8]">
-                        <Icon name="clock" size={15} strokeWidth={2.2} class="shrink-0" />
-                        <span>{t('plan_group_program', 'Order of service')}</span>
-                      </div>
-                    </Show>
-                    <For each={rows().order} keyed={row => row.key}>
-                      {row => (
-                        <PlanRow
-                          row={row()}
-                          editable={editable()}
-                          timeline
-                          first={false}
-                          boxed={false}
-                          onOpen={() => openPlanEntry(ev(), { mode: 'edit', itemId: row().item!.id })}
-                          onAnswered={collapse}
-                        />
-                      )}
-                    </For>
-                  </div>
-                </Show>
-                <Show when={rows().tasks.length}>
-                  <div class={['flex flex-col', { 'rounded-[14px] bg-surface-alt px-2.5 py-0.5': both() }]}>
-                    <For each={rows().tasks} keyed={row => row.key}>
-                      {(row, i) => (
-                        <PlanRow
-                          row={row()}
-                          editable={editable()}
-                          timeline={false}
-                          first={i() === 0}
-                          boxed={both()}
-                          onOpen={() => openPlanEntry(ev(), { mode: 'edit', role: row().role! })}
-                          onAnswered={collapse}
-                        />
-                      )}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-            </Show>
+        <div class="flex min-w-0 items-center gap-3">
+          <div class="flex size-[38px] shrink-0 items-center justify-center rounded-xl bg-[rgba(99,102,241,0.14)] text-[#6366f1] dark:text-[#818cf8]">
+            <Icon name="roster" size={18} />
           </div>
-          <Show when={editable()}>
-            <div class="mt-1.5">
-              <button
-                type="button"
-                id="detail-btn-add-duty"
-                class="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] border-dashed border-border bg-transparent p-2.5 text-88 font-bold text-text-secondary hover:border-primary hover:text-primary"
-                onClick={() => openPlanEntry(ev(), { mode: 'new' })}
-              >
-                <Icon name="plus" size={15} strokeWidth={2.5} />
-                <span>{t('plan_add_entry', 'Add entry')}</span>
-              </button>
+          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span class="text-100 font-extrabold text-text">{header().title}</span>
+            <span class="text-82 text-text-secondary">{header().meta}</span>
+          </div>
+        </div>
+        <Show when={duties().length}>
+          <ProgressBar
+            class="mt-3 border border-border-light"
+            fill={filled() === duties().length ? 'bg-gradient-primary' : 'bg-[linear-gradient(90deg,#818cf8_0%,#6366f1_100%)]'}
+            percent={(filled() / duties().length) * 100}
+          />
+        </Show>
+        <div class="mt-2.5 flex flex-col">
+          <Show
+            when={rows().order.length || rows().tasks.length}
+            fallback={
+              <div class="pt-2.5 pb-1 text-85 text-text-secondary">
+                {editable() ? t('plan_empty_manager', 'Add what happens and who helps – with “+” below.') : t('duty_empty_member', 'No duties for this event.')}
+              </div>
+            }
+          >
+            <div class="flex flex-col gap-4">
+              <Show when={rows().order.length}>
+                <div class="flex flex-col">
+                  <Show when={both()}>
+                    <PlanHeading icon="clock" color="text-[#0284c7] dark:text-[#38bdf8]">{t('plan_group_program', 'Order of service')}</PlanHeading>
+                  </Show>
+                  <For each={rows().order} keyed={row => row.key}>
+                    {row => (
+                      <PlanRow
+                        row={row()}
+                        editable={editable()}
+                        timeline
+                        first={false}
+                        onOpen={() => openPlanEntry(ev(), { mode: 'edit', itemId: row().item!.id })}
+                      />
+                    )}
+                  </For>
+                </div>
+              </Show>
+              <Show when={rows().tasks.length}>
+                <div class="flex flex-col">
+                  <Show when={both()}>
+                    <PlanHeading icon="roster" color="text-[#6366f1] dark:text-[#818cf8]">{t('plan_when_event', 'During the event')}</PlanHeading>
+                  </Show>
+                  <For each={rows().tasks} keyed={row => row.key}>
+                    {(row, i) => (
+                      <PlanRow
+                        row={row()}
+                        editable={editable()}
+                        timeline={false}
+                        first={i() === 0}
+                        onOpen={() => openPlanEntry(ev(), { mode: 'edit', role: row().role! })}
+                      />
+                    )}
+                  </For>
+                </div>
+              </Show>
             </div>
           </Show>
-        </details>
+        </div>
+        <Show when={editable()}>
+          <div class="mt-2.5">
+            <button
+              type="button"
+              id="detail-btn-add-duty"
+              class="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] border-dashed border-border bg-transparent p-2.5 text-88 font-bold text-text-secondary hover:border-primary hover:text-primary"
+              onClick={() => openPlanEntry(ev(), { mode: 'new' })}
+            >
+              <Icon name="plus" size={15} strokeWidth={2.5} />
+              <span>{t('plan_add_entry', 'Add entry')}</span>
+            </button>
+          </div>
+        </Show>
       </div>
     </Show>
   );

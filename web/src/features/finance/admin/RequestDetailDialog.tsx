@@ -93,7 +93,7 @@ function RequestBody(props: { req: FinanceRequest }) {
       <FeeResetNote text={resetHint()} class="mt-3" />
       <Show when={data().receipt}>
         <div class="mt-3.5">
-          <ReceiptList receipt={data().receipt} variant="request" />
+          <ReceiptList receipt={data().receipt} />
         </div>
       </Show>
     </div>
