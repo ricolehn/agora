@@ -1462,6 +1462,8 @@
   "events_empty_search": "Versuche eine andere Suche.",
   "toast_refresh_failed": "Aktualisieren fehlgeschlagen – prüfe deine Verbindung.",
   "people_no_match": "Kein Mitglied passt zu deiner Suche.",
+  "people_pick_title": "Mitglied auswählen",
+  "people_pick_text": "Hier erscheinen Beiträge, Daueraufträge und Verlauf.",
   "notif_device_title": "Dieses Gerät",
   "push_active": "Aktiv – Benachrichtigungen kommen sofort an.",
   "push_blocked": "Blockiert – erlaube Benachrichtigungen für diese App in den Geräteeinstellungen.",

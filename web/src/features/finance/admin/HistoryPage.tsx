@@ -1,5 +1,6 @@
 // The finances overview: the open requests, the cash balance, and the history of all bookings (newest first, grouped
-// by day, 150 at a time, searchable). A booking opens with its details.
+// by day, 150 at a time, searchable). A booking opens with its details. Wide windows show the balance and the requests
+// in a column beside the history.
 import { For, Match, Show, Switch } from 'solid-js';
 import { euro, formatDateFast, t } from '../../../app/i18n';
 import { Button } from '../../../ui/Button';
@@ -151,29 +152,34 @@ function BalanceHero() {
 
 export function HistoryPage() {
   return (
-    <div>
-      <Show when={pendingRequests().length}>
-        <div id="admin-requests-inline" class="mb-5">
-          <RequestsCard context="fin" items={pendingRequests()} total={pendingRequests().length} />
-        </div>
-      </Show>
-      <BalanceHero />
-      <div class="mb-5 flex items-center justify-between">
-        <h2 class="text-120 font-extrabold">{t('nav_history', 'History')}</h2>
-        <Button id="btn-open-export-report" variant="secondary" size="small" class="gap-1.5" onClick={() => void openExportReport()}>
-          <Icon name="document" size={16} />
-          <span>{t('btn_create_report', 'Create Report')}</span>
-        </Button>
+    <div class="wide:grid wide:grid-cols-[minmax(0,1fr)_340px] wide:items-start wide:gap-x-8">
+      {/* Beside the history: the balance on top, the requests under it, in reach while the history scrolls */}
+      <div class="flex flex-col wide:sticky wide:top-0 wide:col-start-2 wide:row-start-1 wide:-m-2 wide:max-h-[calc(100dvh-var(--desktop-page-top)-100px)] wide:overflow-y-auto wide:p-2">
+        <Show when={pendingRequests().length}>
+          <div id="admin-requests-inline" class="mb-5 wide:order-last">
+            <RequestsCard context="fin" items={pendingRequests()} total={pendingRequests().length} />
+          </div>
+        </Show>
+        <BalanceHero />
       </div>
-      <SearchInput
-        id="history-search"
-        class="mb-[15px]"
-        value={historySearch()}
-        onInput={setHistorySearch}
-        placeholder={t('search_placeholder', 'Search...')}
-      />
-      <div id="history-page-list">
-        <TransactionList />
+      <div class="wide:col-start-1 wide:row-start-1">
+        <div class="mb-5 flex items-center justify-between">
+          <h2 class="text-120 font-extrabold">{t('nav_history', 'History')}</h2>
+          <Button id="btn-open-export-report" variant="secondary" size="small" class="gap-1.5" onClick={() => void openExportReport()}>
+            <Icon name="document" size={16} />
+            <span>{t('btn_create_report', 'Create Report')}</span>
+          </Button>
+        </div>
+        <SearchInput
+          id="history-search"
+          class="mb-[15px]"
+          value={historySearch()}
+          onInput={setHistorySearch}
+          placeholder={t('search_placeholder', 'Search...')}
+        />
+        <div id="history-page-list">
+          <TransactionList />
+        </div>
       </div>
     </div>
   );

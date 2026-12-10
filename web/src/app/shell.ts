@@ -41,6 +41,12 @@ export function scrollPageToTop(behavior: ScrollBehavior = 'auto') {
   container?.scrollTo({ top: 0, behavior });
 }
 
+// --- Wide windows (the wide: breakpoint of styles/app.css): two panes, a list beside what is chosen in it ---
+const twoPaneQuery = window.matchMedia('(min-width: 1100px)');
+const [twoPanes, setTwoPanes] = createSignal(twoPaneQuery.matches);
+twoPaneQuery.addEventListener('change', e => setTwoPanes(e.matches));
+export { twoPanes };
+
 // --- Profile menu: a panel that hangs a little over the profile button (like the Android app) ---
 /** Where the menu hangs: from the top right (the header's button) or, opening upwards, from the bottom left (the
  *  sidebar's, at its foot). */

@@ -11,10 +11,12 @@ import { Icon } from '../ui/Icon';
 // The entries rise one after the other, the lowest first
 const ITEM_DELAY = ['0.1s', '0.05s'];
 
+/** Whether the open tab shows the button. */
+export const fabShown = () => !!fabs.get(activeTab())?.visible();
+
 export function FloatingAction() {
   const fab = () => fabs.get(activeTab());
-  const visible = () => !!fab()?.visible();
-  const items = () => (visible() ? fab()?.items?.() ?? [] : []);
+  const items = () => (fabShown() ? fab()?.items?.() ?? [] : []);
   let menu: HTMLDivElement | undefined;
   let button: HTMLButtonElement | undefined;
 
@@ -35,7 +37,7 @@ export function FloatingAction() {
   };
 
   return (
-    <Show when={visible()}>
+    <Show when={fabShown()}>
       {/* The button comes first: Tab goes on from it into the open menu (both are placed on their own) */}
       <button
         ref={button}

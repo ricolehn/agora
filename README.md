@@ -15,7 +15,7 @@ Agora is a web-based financial management application for small groups, clubs, o
 ## ✨ Features
 
 - **Admin/User Views:** Distinct interfaces tailored for administrators and standard users.
-- **Navigation:** on computers a sidebar on the left - the community's logo and name, the pages one below the other, the own profile at its foot (it opens the profile menu); on narrower screens it folds to a rail of symbols. Phones keep the header on top and the bar at the bottom.
+- **Navigation:** on computers a sidebar on the left - the community's logo and name, the pages one below the other, the own profile at its foot (it opens the profile menu); on narrower screens it folds to a rail of symbols. Phones keep the header on top and the bar at the bottom. On wide screens the pages keep a readable width; the treasury's overview shows the balance and the open requests beside the history, the fee list the chosen member beside the list, and Mentoring's messages fill the window like a messenger (the conversations beside the open chat).
 - **Request Management (with approvals):** Users can submit requests (payments, status changes, expenses) which admins can review and approve or reject.
 - **Accounts & Person Management:** Nextcloud-inspired user management with role controls (Owner, System Admin, Member) and member statuses (e.g., Vollverdiener, Geringverdiener, etc.).
 - **Payments & Standing Orders:** Record recurring and one-time payments efficiently.

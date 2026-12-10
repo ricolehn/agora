@@ -113,7 +113,8 @@ describe('finances (browser)', { skip: skipReason || false }, () => {
     await theo.go('/finances/members');
     await theo.page.locator('#people-search').fill('Mia');
     await theo.page.locator('#peopleList [role="button"]', { hasText: 'Mia Test' }).click();
-    await theo.page.locator('#peopleList').getByRole('button', { name: 'Record payment' }).click();
+    // A wide window shows the chosen member beside the list
+    await theo.page.getByRole('button', { name: 'Record payment' }).click();
     await theo.page.locator('#payment-amount').fill('30');
     await theo.page.locator('#payment-desc').fill('Cash at the door');
     await theo.page.locator('#btn-add-payment').click();

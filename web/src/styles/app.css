@@ -71,7 +71,6 @@
     --mobile-bottom-nav-height: 60px;
     --mobile-bottom-nav-offset: calc(var(--mobile-bottom-nav-height) + env(safe-area-inset-bottom, 0px));
     --mobile-ai-chat-input-height: 92px;
-    --mentoring-desktop-chrome: 308px;
     --mentoring-mobile-chrome: calc(340px + env(safe-area-inset-bottom, 0px));
 }
 @media (min-width: 769px) {

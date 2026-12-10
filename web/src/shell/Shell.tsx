@@ -7,7 +7,7 @@ import { activeTab, tabSlide } from '../app/router';
 import { headerHidden, profileMenuOpen, setHeaderHidden, setHeaderScrolled, setScrollContainer } from '../app/shell';
 import type { TabId } from '../app/tabs';
 import { BottomNav } from './BottomNav';
-import { FloatingAction } from './Fab';
+import { FloatingAction, fabShown } from './Fab';
 import { Header } from './Header';
 import { ProfileMenu } from './ProfileMenu';
 import { Sidebar } from './Sidebar';
@@ -78,6 +78,8 @@ export function Shell() {
       <div
         class={[
           'h-full overflow-y-auto scroll-smooth px-5 pt-0 pb-[100px] md:ml-[var(--sidebar-w)] md:px-[var(--page-gutter)] md:pt-[var(--desktop-page-top)]',
+          // Desktop: room below the page for the action button only where it shows (no bottom bar there)
+          fabShown() ? 'md:pb-[100px]' : 'md:pb-[var(--desktop-page-top)]',
           { 'ai-chat-active': activeTab() === 'ai-chat' }
         ]}
         data-header={headerHidden() ? 'hidden' : 'shown'}
@@ -86,7 +88,8 @@ export function Shell() {
           el.addEventListener('scroll', () => onScroll(el), { passive: true });
         }}
       >
-        <div class="app-layout relative">
+        {/* Desktop: the pages keep a readable width on wide screens */}
+        <div class="app-layout relative md:mx-auto md:max-w-[1280px]">
           <Header />
           <main>
             <For each={[...tabs.keys()]}>{id => <TabPanel id={id} />}</For>

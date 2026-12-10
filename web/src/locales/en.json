@@ -1462,6 +1462,8 @@
   "events_empty_search": "Try a different search.",
   "toast_refresh_failed": "Could not refresh - check your connection.",
   "people_no_match": "No member matches your search.",
+  "people_pick_title": "Choose a member",
+  "people_pick_text": "Their fees, standing orders and history show here.",
   "notif_device_title": "This device",
   "push_active": "Active – notifications arrive instantly.",
   "push_blocked": "Blocked – allow notifications for this app in the device settings.",

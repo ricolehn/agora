@@ -7,6 +7,7 @@ import { Button } from '../../ui/Button';
 import { fitChatInput, onChatInputKey } from '../../ui/chatInput';
 import { Icon } from '../../ui/Icon';
 import { onMenuKeyDown } from '../../ui/keys';
+import { ThreadAvatar } from './ThreadList';
 import {
   blockCurrentThread, chatFullscreen, chatTime, closeMentoringChatMobile, draft, inChat, menuOpen, pane, paneMessageList, paneThread,
   reportCurrentThread, sendMentoringMessage, sending, setDraft, setMenuOpen, setMessagesElement, threadPartner, toggleChatMenu,
@@ -16,12 +17,13 @@ import {
 const isClosed = () => paneThread()?.status === 'closed';
 
 export function ChatPane() {
-  // Phones: hidden beside the list, the list's place in a chat, the whole screen when opened there
+  // Phones: hidden beside the list, a card in the list's place in a chat, the whole screen when opened there. Desktop:
+  // the frame around the list and the chat is the card
   const layout = () => {
     if (!inChat()) return 'max-md:hidden';
-    if (!chatFullscreen()) return 'max-md:w-full';
+    if (!chatFullscreen()) return 'max-md:w-full max-md:rounded-[20px] max-md:border max-md:border-border-light max-md:shadow-card';
     return [
-      'max-md:fixed max-md:inset-0 max-md:z-[1002] max-md:h-dvh max-md:w-screen max-md:rounded-none max-md:border-0 max-md:bg-bg max-md:shadow-none',
+      'max-md:fixed max-md:inset-0 max-md:z-[1002] max-md:h-dvh max-md:w-screen max-md:bg-bg',
       'max-md:pt-[env(safe-area-inset-top,0px)] max-md:pb-[env(safe-area-inset-bottom,0px)]'
     ];
   };
@@ -30,7 +32,7 @@ export function ChatPane() {
       id="mentoring-chat-pane"
       // mentoring.css: the tab does not slide in under the chat that covers the screen
       data-chat-fullscreen={chatFullscreen() ? '' : undefined}
-      class={['flex h-full flex-col overflow-hidden rounded-[20px] border border-border-light bg-surface shadow-card', layout()]}
+      class={['flex h-full min-h-0 flex-col overflow-hidden bg-surface', layout()]}
     >
       <ChatHeader />
       <MessageList />
@@ -73,6 +75,7 @@ function ChatHeader() {
         <Icon name="chevronLeftSharp" size={18} strokeWidth={2.5} class={chatFullscreen() ? 'hidden' : 'block'} />
         <Icon name="arrowLeft" size={20} strokeWidth={2.5} class={chatFullscreen() ? 'block' : 'hidden'} />
       </button>
+      <Show when={pane() && paneThread()}>{thread => <ThreadAvatar thread={thread()} size={40} />}</Show>
       <div class={['flex flex-1 flex-col gap-px', { 'max-md:min-w-0 max-md:items-start max-md:text-left': chatFullscreen() }]}>
         <div id="mentoring-chat-title" class={['text-105 font-extrabold text-text', { 'max-md:text-110': chatFullscreen() }]}>
           {pane() ? partner().name : t('mentoring_no_chat_selected_title', 'No conversation selected')}
@@ -202,7 +205,7 @@ function Notice(props: { icon: string; title: string; text: string }) {
   );
 }
 
-const MESSAGE = 'flex max-w-[78%] flex-col max-md:max-w-[88%]';
+const MESSAGE = 'flex max-w-[min(72%,560px)] flex-col max-md:max-w-[88%]';
 const BUBBLE = 'whitespace-pre-wrap px-[15px] py-2.5 text-92 leading-[1.45] [word-break:break-word]';
 const MINE = 'rounded-[18px_18px_4px_18px] bg-gradient-primary text-white shadow-[0_2px_6px_rgba(var(--glow-rgb),0.22)]';
 const TIME = 'mt-[3px] px-1 text-66 text-text-secondary';

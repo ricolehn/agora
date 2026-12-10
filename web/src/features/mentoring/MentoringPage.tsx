@@ -1,5 +1,6 @@
 // The mentoring tab: the intro with the mentor application, the sub-tabs (messages, find mentors and, for mentoring
-// managers, the applications) and their views.
+// managers, the applications) and their views. On desktop the messages fill the window like a messenger: the
+// conversations and the open chat in one frame as high as the window.
 import { Show, createMemo } from 'solid-js';
 import { t } from '../../app/i18n';
 import { canManageMentoring } from '../../app/session';
@@ -16,10 +17,10 @@ export function MentoringPage() {
   const findVisited = createMemo<boolean>(seen => !!seen || subTab() === 'find');
   const reviewVisited = createMemo<boolean>(seen => !!seen || subTab() === 'review');
   return (
-    <div class="flex w-full min-w-0 flex-col gap-2.5 md:gap-5">
+    <div class={['flex w-full min-w-0 flex-col gap-2.5 md:gap-4', { 'md:h-[calc(100dvh-2*var(--desktop-page-top))] md:min-h-[560px]': subTab() === 'chats' }]}>
       <Intro />
       <SubTabs />
-      <div class={subTab() === 'chats' ? 'block' : 'hidden'}>
+      <div class={subTab() === 'chats' ? 'block md:flex md:min-h-0 md:flex-1 md:flex-col' : 'hidden'}>
         <ChatsLayout />
       </div>
       <div class={subTab() === 'find' ? 'block' : 'hidden'}>
@@ -46,17 +47,19 @@ function Intro() {
   return (
     <div
       class={[
-        'relative flex flex-wrap items-center gap-x-[18px] gap-y-1.5 rounded-[26px] border border-hairline px-[22px] pt-[22px] pb-5 text-left shadow-card md:px-[30px] md:pt-7 md:pb-[26px]',
+        'relative flex flex-wrap items-center gap-x-[18px] gap-y-1.5 rounded-[26px] border border-hairline px-[22px] pt-[22px] pb-5 text-left shadow-card md:flex-nowrap md:rounded-[22px] md:px-6 md:py-4',
         '[background:radial-gradient(120%_140%_at_100%_0%,rgba(var(--brand-rgb),0.14)_0%,transparent_55%),radial-gradient(90%_120%_at_0%_100%,rgba(20,168,124,0.08)_0%,transparent_60%),var(--surface)]',
         'dark:[background:radial-gradient(120%_140%_at_100%_0%,rgba(var(--brand-rgb),0.08)_0%,transparent_55%),var(--surface)]'
       ]}
     >
-      <h2 class="m-0 flex-[1_1_100%] text-[1.7rem] leading-[1.15] font-[750] tracking-[-0.03em] text-text dark:text-[#e4ded6] md:text-[2.1rem]">
-        {t('mentoring_title', 'Mentoring')}
-      </h2>
-      <p class="m-0 max-w-[520px] flex-[1_1_260px] text-95 leading-normal text-text-secondary">
-        {t('mentoring_subtitle', 'Personal support, open ears & anonymous conversations')}
-      </p>
+      <div class="min-w-0 flex-[1_1_260px]">
+        <h2 class="m-0 text-[1.7rem] leading-[1.15] font-[750] tracking-[-0.03em] text-text dark:text-[#e4ded6] md:text-[1.6rem]">
+          {t('mentoring_title', 'Mentoring')}
+        </h2>
+        <p class="m-0 mt-1.5 max-w-[520px] text-95 leading-normal text-text-secondary md:mt-0.5">
+          {t('mentoring_subtitle', 'Personal support, open ears & anonymous conversations')}
+        </p>
+      </div>
       <div class="mt-2 flex flex-[0_0_auto] items-center justify-start md:mt-0 md:ml-auto">
         <Button id="mentor-apply-btn" class={`${MENTOR_PILL} max-md:h-[38px] max-md:w-full max-md:max-w-[280px]`} onClick={() => openMentorApplicationModal()}>
           {action()}
@@ -122,15 +125,14 @@ function SubTabs() {
   );
 }
 
-/** The conversations beside the chat (desktop) or instead of it (phones), as high as the window allows. */
+/** The conversations beside the chat in one frame (desktop) or instead of it (phones). */
 function ChatsLayout() {
   return (
     <div
       id="mentoring-threads-layout"
       class={[
-        'grid min-h-[340px] grid-cols-[360px_1fr] gap-4 h-[clamp(340px,calc(100dvh_-_var(--mentoring-desktop-chrome)),720px)]',
-        'wide:grid-cols-[clamp(340px,26vw,460px)_minmax(0,1fr)] wide:h-[clamp(340px,calc(100dvh_-_var(--mentoring-desktop-chrome)),980px)]',
-        'max-md:flex max-md:min-h-0 max-md:flex-col max-md:gap-0',
+        'flex min-h-0 flex-col',
+        'md:grid md:flex-1 md:grid-cols-[300px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden md:rounded-[22px] md:border md:border-hairline md:bg-surface md:shadow-card wide:grid-cols-[340px_minmax(0,1fr)]',
         inChat() ? 'max-md:h-[clamp(300px,calc(100dvh_-_var(--mentoring-mobile-chrome)),100dvh)]' : 'max-md:h-auto'
       ]}
     >
