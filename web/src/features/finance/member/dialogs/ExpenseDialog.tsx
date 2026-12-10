@@ -1,11 +1,11 @@
 // Booking an expense with its receipts (add-expense-modal), from the finances tab's action button. The receipts are
 // uploaded first (pictures converted and made smaller, app/data.ts), then the expense is added to the list on the
 // latest server copy (mutateCollection).
-import { createSignal } from 'solid-js';
+import { createEffect, createSignal } from 'solid-js';
 import { mutateCollection } from '../../../../app/data';
 import { uploadAll } from '../../../../app/receipts';
 import { t } from '../../../../app/i18n';
-import { closeModal } from '../../../../app/modals';
+import { closeModal, isModalOpen } from '../../../../app/modals';
 import { showToast } from '../../../../app/toast';
 import { getTodayStr } from '../../../../app/util';
 import { Button } from '../../../../ui/Button';
@@ -24,6 +24,14 @@ export function ExpenseDialog() {
   // The step the button names while it works: saving, uploading the receipts
   const [busyText, setBusyText] = createSignal<string | null>(null);
   const receipts = createPendingFiles();
+  // Every opening starts without receipts, as before: those chosen for an expense that was not saved do not go with
+  // the next one (the texts stay)
+  createEffect(
+    () => isModalOpen('add-expense-modal'),
+    open => {
+      if (open) receipts.reset();
+    }
+  );
   const required = createRequired<'amount' | 'date' | 'issuer' | 'description'>();
 
   async function addExpense() {

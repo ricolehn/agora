@@ -50,6 +50,20 @@ const [providersSupported, setProvidersSupported] = createSignal(true);
 const [serverNote, setServerNote] = createSignal<{ upgradeReason: string | null } | null>(null);
 export { providersSupported, serverNote };
 
+// Whether the form shows the stored settings. Until it has once (since signing in) it can neither be changed nor
+// saved: saving it would store its defaults - the OpenAI-compatible service with an empty key, and an empty key
+// deletes the stored one. 'failed': the stored settings could not be loaded (the page offers to try again). Kept
+// twice, like the stack of dialogs (app/modals.ts): a plain value, always current, for loading and saving, and a
+// signal the page is drawn from (Solid applies it with its next update)
+export type AiLoadState = 'loading' | 'loaded' | 'failed';
+let loadState: AiLoadState = 'loading';
+const [aiLoadState, setAiLoadSignal] = createSignal<AiLoadState>('loading');
+export { aiLoadState };
+function setLoadState(state: AiLoadState) {
+  loadState = state;
+  setAiLoadSignal(state);
+}
+
 // The service the stored key and model belong to, and that model
 let savedProvider: AiProvider = 'custom';
 let savedModel = '';
@@ -64,9 +78,13 @@ const aiFormDirty = () => aiFormEdits !== aiFormCleanAt;
 export function countAiEdit() {
   aiFormEdits += 1;
 }
-/** Signing out: the edits of the AI form are not taken over by the next person who signs in. */
+/**
+ * Signing out: the edits of the AI form are not taken over by the next person who signs in, and the form waits for the
+ * stored settings again.
+ */
 export function forgetAiEdits() {
   aiFormCleanAt = aiFormEdits;
+  setLoadState('loading');
 }
 
 /** The models of the chosen service (the first is its recommended one). */
@@ -110,13 +128,15 @@ async function showAiServerSupport(supported: boolean, provider = aiForm.provide
  */
 export async function loadAiConfig({ fresh = false } = {}) {
   if (!isSuperAdminUser()) return;
+  if (loadState === 'failed') setLoadState('loading');
   try {
     const editsBefore = aiFormEdits;
     const data = await apiJson<AiConfigAnswer>('/admin/ai-config');
     setAiEnabled(!!data.enabled);
     // A server of an earlier version names no service (see providersSupported)
     const supported = typeof data.provider === 'string';
-    if (aiFormDirty() && !(fresh && aiFormEdits === editsBefore)) return void showAiServerSupport(supported);
+    // Edits are kept only in a form that showed the stored settings
+    if (loadState === 'loaded' && aiFormDirty() && !(fresh && aiFormEdits === editsBefore)) return void showAiServerSupport(supported);
     aiFormCleanAt = aiFormEdits;
     savedProvider = isProvider(data.provider) ? data.provider : 'custom';
     savedModel = data.model || '';
@@ -128,9 +148,12 @@ export async function loadAiConfig({ fresh = false } = {}) {
       form.model = data.model || '';
       form.effort = isEffort(data.effort) ? data.effort : 'medium';
     });
+    setLoadState('loaded');
     void showAiServerSupport(supported, savedProvider);
   } catch (err) {
     console.error('The AI settings could not be loaded:', err);
+    // A form that shows the stored settings stays usable
+    if (loadState !== 'loaded') setLoadState('failed');
   }
 }
 
@@ -144,7 +167,8 @@ const aiConfigPayload = () => ({
 });
 
 export async function saveAiConfig() {
-  if (!isSuperAdminUser()) return;
+  // Not before the form shows the stored settings (see aiLoadState)
+  if (!isSuperAdminUser() || loadState !== 'loaded') return;
   const editsSaved = aiFormEdits;
   const payload = aiConfigPayload();
   try {

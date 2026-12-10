@@ -133,11 +133,20 @@ describe('finances (browser)', { skip: skipReason || false }, () => {
     await theo.page.locator('#donation-desc').fill('For the roof');
     await theo.page.locator('#btn-add-donation').click();
     await theo.toast('Donation saved');
+    // A receipt chosen for an expense that was not saved does not go with the next one
+    const expense = theo.page.locator('#add-expense-modal');
+    await fab(theo.page, 'Book expense');
+    await theo.page.locator('#expense-receipt').setInputFiles({ ...RECEIPT, name: 'forgotten.pdf' });
+    await expense.getByText('forgotten.pdf').waitFor();
+    await theo.page.keyboard.press('Escape');
+    await expense.waitFor({ state: 'detached' });
     await fab(theo.page, 'Book expense');
     await theo.page.locator('#expense-amount').fill('20');
     await theo.page.locator('#expense-issuer').fill('Hardware store');
     await theo.page.locator('#expense-desc').fill('Screws');
     await theo.page.locator('#expense-receipt').setInputFiles(RECEIPT);
+    await expense.getByText('receipt.pdf').waitFor();
+    assert.equal(await expense.getByText('forgotten.pdf').count(), 0, 'the receipt of the expense that was not saved');
     await theo.page.locator('#btn-add-expense').click();
     await theo.toast('Expense saved');
 

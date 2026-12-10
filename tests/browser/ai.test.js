@@ -1,6 +1,7 @@
 // The AI chat in the browser, against a stand-in for an OpenAI-compatible service (Chat Completions, streamed): the
 // owner sets the service up, a question streams its thoughts and its formatted answer, a suggestion asks at once, the
-// service's error shows in the chat, "New chat" starts again, and members without the permission do not get there.
+// service's error shows in the chat, "New chat" starts again, members without the permission do not get there, and
+// the settings cannot be saved before they show the stored ones.
 const { describe, test, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
@@ -65,6 +66,8 @@ describe('AI chat (browser)', { skip: skipReason || false }, () => {
     const owner = await app.signIn('owner');
     await owner.go('/system/ai');
     const { page } = owner;
+    // The form can be used once it shows the stored settings
+    await until(() => page.locator('#super-admin-ai-enabled').isEnabled(), 'the stored AI settings');
     await page.locator('label[for="super-admin-ai-enabled"]').click();
     await page.locator('#super-admin-ai-provider').selectOption('custom');
     await page.locator('#super-admin-ai-base-url').fill(ai.url);
@@ -122,5 +125,47 @@ describe('AI chat (browser)', { skip: skipReason || false }, () => {
     await max.page.locator('main').getByText('Questions about the community, appointments and finances').waitFor({ state: 'detached' });
     await max.go('/ai');
     await until(() => !max.page.url().endsWith('/ai'), 'the way out of the AI page');
+  });
+
+  test('the AI settings wait for the stored ones (saving the empty form deleted the key); a failed load offers "Try again"', async () => {
+    const owner = await app.signIn('owner');
+    const { page } = owner;
+    owner.expectProblems(/^500 GET \/api\/admin\/ai-config$/);
+    // The settings log that they did not come
+    owner.expectProblems(/^console error: The AI settings could not be loaded:/);
+    let refuse = true;
+    const saved = [];
+    await page.route('**/api/admin/ai-config', route => {
+      const request = route.request();
+      if (request.method() === 'PUT') saved.push(request.postDataJSON());
+      return refuse && request.method() === 'GET'
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Not right now' }) })
+        : route.fallback();
+    });
+    await owner.go('/system/ai');
+    const failed = page.locator('#super-admin-ai-load-failed');
+    await failed.getByText('The AI settings could not be loaded.', { exact: false }).waitFor();
+    const save = page.getByRole('button', { name: 'Save AI Settings' });
+    assert.equal(await save.isDisabled(), true, 'saving waits for the stored settings');
+    assert.equal(await page.locator('#super-admin-ai-api-key').isEditable(), false, 'the form waits for the stored settings');
+
+    refuse = false;
+    await failed.getByRole('button', { name: 'Try again' }).click();
+    await failed.waitFor({ state: 'detached' });
+    await until(() => save.isEnabled(), 'the stored AI settings');
+    assert.equal(await page.locator('#super-admin-ai-provider').inputValue(), 'custom');
+    assert.equal(await page.locator('#super-admin-ai-model').inputValue(), 'stand-in');
+    assert.equal(await page.locator('#super-admin-ai-api-key').inputValue(), '***');
+    await save.click();
+    await owner.toast('AI settings saved');
+    assert.equal(saved.length, 1, 'nothing was saved before');
+    assert.equal(saved[0].apiKey, '***', 'the stored key is kept');
+
+    // The service still gets the key
+    await owner.go('/ai');
+    await page.getByText('How can I help?').waitFor();
+    await ask(page, 'Is the key still there?');
+    await page.locator('main').getByText('this week.', { exact: false }).waitFor();
+    assert.equal(ai.requests.at(-1).headers.authorization, 'Bearer sk-stand-in');
   });
 });

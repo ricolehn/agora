@@ -1,5 +1,5 @@
 // The frame of the app in the browser: signing in and out, every page for every role, what the browser remembers,
-// the profile menu with the keyboard.
+// the profile menu with the keyboard, the history and the addresses of the previous app.
 const { describe, test, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { skipReason, startApp, until } = require('./harness');
@@ -83,5 +83,13 @@ describe('the app shell (browser)', { skip: skipReason || false }, () => {
     await until(() => page.url().endsWith('/mentoring'), 'the mentoring page');
     await page.goBack();
     await until(() => new URL(page.url()).pathname === '/', 'the start page');
+  });
+
+  test('the addresses of the previous app lead to their pages (its tab names as paths, its #links)', async () => {
+    const max = await app.signIn('max');
+    for (const [address, path] of [['/user-settings', '/settings'], ['/#user-settings', '/settings'], ['/user-finances', '/finances'], ['/#calendar', '/events']]) {
+      await max.go(address);
+      await until(() => new URL(max.page.url()).pathname === path, `${address} to lead to ${path}`);
+    }
   });
 });
