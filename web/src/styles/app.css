@@ -49,12 +49,7 @@
 
     --nav-pill: #dcf1ec;
     --nav-pill-text: #0a5049;
-    --desktop-header-bg: #ffffff;
-    --desktop-header-border: #e8e5df;
     --desktop-nav-text: #6d6861;
-    --desktop-nav-active: #1a1917;
-    --desktop-nav-underline: #0d9e94;
-    --desktop-profile-border: #d1d5db;
     --desktop-profile-text: #1c1917;
 
     --glow-rgb: 48, 38, 26;
@@ -70,12 +65,20 @@
     --ease: cubic-bezier(0.2, 0, 0, 1);
     --radius: 20px;
     --page-gutter: clamp(20px, 2.8vw, 64px);
-    --desktop-header-offset: 108px;
+    /* Desktop: the space above a page, and the navigation on the left (a rail of symbols up to lg, then with names) */
+    --desktop-page-top: 36px;
+    --sidebar-w: 0px;
     --mobile-bottom-nav-height: 60px;
     --mobile-bottom-nav-offset: calc(var(--mobile-bottom-nav-height) + env(safe-area-inset-bottom, 0px));
     --mobile-ai-chat-input-height: 92px;
-    --mentoring-desktop-chrome: 380px;
+    --mentoring-desktop-chrome: 308px;
     --mentoring-mobile-chrome: calc(340px + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 769px) {
+    :root { --sidebar-w: 76px; }
+}
+@media (min-width: 1024px) {
+    :root { --sidebar-w: 248px; }
 }
 [data-theme="dark"] {
     --brand: #2ea398;
@@ -101,12 +104,7 @@
 
     --nav-pill: #22403b;
     --nav-pill-text: #addcd3;
-    --desktop-header-bg: #222120;
-    --desktop-header-border: #343230;
     --desktop-nav-text: #a3a09a;
-    --desktop-nav-active: #ebe8e3;
-    --desktop-nav-underline: #2ea398;
-    --desktop-profile-border: #45433f;
     --desktop-profile-text: #ebe8e3;
 
     --glow-rgb: 0, 0, 0;

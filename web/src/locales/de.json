@@ -1172,6 +1172,7 @@
   "admin_default_language_label": "Standardsprache",
   "admin_default_language_desc": "Sprache von Push-Nachrichten und E-Mails für Mitglieder, deren App noch keine Sprache gemeldet hat. Alle anderen bekommen ihre eigene Sprache.",
   "nav_hub": "Extras",
+  "nav_main": "Hauptnavigation",
   "hub_title": "Extras",
   "hub_subtitle": "Weitere Angebote der Gemeinde an einem Ort.",
   "hub_ai_title": "KI-Support",

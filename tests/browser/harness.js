@@ -145,7 +145,7 @@ async function startApp({ seed } = {}) {
     await page.locator('#login-email').fill(`${who}@test.local`);
     await page.locator('#login-password').fill(password);
     await page.locator('#login-password').press('Enter');
-    await page.locator('header button[aria-haspopup="menu"]').waitFor({ timeout: 15000 });
+    await page.locator('#app-sidebar button[aria-haspopup="menu"]').waitFor({ timeout: 15000 });
     await page.locator('#loading-overlay').waitFor({ state: 'detached', timeout: 15000 });
     return session;
   }

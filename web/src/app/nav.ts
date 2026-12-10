@@ -1,14 +1,16 @@
-// The main navigation (desktop header and bottom bar): which entries a person sees, and their count badges.
+// The main navigation (the sidebar on desktop, the bottom bar on phones): which entries a person sees, their count
+// badges, and which one is the current page.
 import { createSignal } from 'solid-js';
 import { t } from './i18n';
+import { activeTab } from './router';
 import { canUseMentoring, canViewFinances, currentUser } from './session';
-import type { TabId } from './tabs';
+import { HUB_TABS, type TabId } from './tabs';
 import type { IconName } from '../ui/icons';
 
 export interface NavEntry {
   tab: TabId;
   icon: IconName;
-  /** Label in the desktop header and in the bottom bar. */
+  /** Label in the sidebar and in the bottom bar. */
   label: () => string;
   bottomLabel: () => string;
   visible: () => boolean;
@@ -34,3 +36,6 @@ export const NAV_ENTRIES: NavEntry[] = [
   },
   { tab: 'hub', icon: 'grid', label: () => t('nav_hub', 'Extras'), bottomLabel: () => t('nav_hub', 'Extras'), visible: () => true }
 ];
+
+/** Whether a navigation entry is the current page (the apps inside Extras keep its entry highlighted). */
+export const isActiveNav = (entry: NavEntry) => activeTab() === entry.tab || (entry.tab === 'hub' && HUB_TABS.includes(activeTab()));

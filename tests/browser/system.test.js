@@ -38,7 +38,7 @@ describe('system settings (browser)', { skip: skipReason || false }, () => {
     await row(owner.page, 'nora@test.local').getByText('Nora New').waitFor();
 
     const nora = await app.signIn('nora');
-    await nora.page.locator('header').getByText('Testgemeinde').waitFor();
+    await nora.page.locator('#app-sidebar').getByText('Testgemeinde').waitFor();
   });
 
   test('a group with a permission: given to an account, it opens what it allows; the group filters the table', async () => {
@@ -108,7 +108,7 @@ describe('system settings (browser)', { skip: skipReason || false }, () => {
     await nora.page.locator('#user-finances-status-card').getByText('User account', { exact: true }).waitFor();
   });
 
-  test('the community\'s new name shows in the header, after a reload too', async () => {
+  test('the community\'s new name shows in the sidebar, after a reload too', async () => {
     const owner = await app.signIn('owner');
     await owner.go('/system');
     await owner.page.locator('#sys-subtab-btn-config').click();
@@ -118,9 +118,9 @@ describe('system settings (browser)', { skip: skipReason || false }, () => {
     await name.fill('Gemeinde am See');
     await owner.page.getByRole('button', { name: 'Save Advanced System Configuration' }).click();
     await owner.toast('System configuration saved');
-    await owner.page.locator('header').getByText('Gemeinde am See').waitFor();
+    await owner.page.locator('#app-sidebar').getByText('Gemeinde am See').waitFor();
     await owner.go('/system/config');
-    await owner.page.locator('header').getByText('Gemeinde am See').waitFor();
+    await owner.page.locator('#app-sidebar').getByText('Gemeinde am See').waitFor();
     assert.equal(await owner.page.locator('#sys-panel-config').isVisible(), true);
   });
 

@@ -42,22 +42,36 @@ export function scrollPageToTop(behavior: ScrollBehavior = 'auto') {
 }
 
 // --- Profile menu: a panel that hangs a little over the profile button (like the Android app) ---
+/** Where the menu hangs: from the top right (the header's button) or, opening upwards, from the bottom left (the
+ *  sidebar's, at its foot). */
+export type ProfileMenuPlace = { top: number; right: number } | { bottom: number; left: number };
 const [profileMenuOpen, setProfileMenuOpen] = createSignal(false);
-const [profileMenuPosition, setProfileMenuPosition] = createSignal({ top: 12, right: 12 });
+const [profileMenuPosition, setProfileMenuPosition] = createSignal<ProfileMenuPlace>({ top: 12, right: 12 });
 export { profileMenuOpen, setProfileMenuOpen, profileMenuPosition };
 let profileButton: HTMLElement | null = null;
 
 /**
- * Opens the profile menu over [button]: 4px over its top right corner, at least 12px inside the window. byKeyboard:
- * the focus goes to the first entry (the button hides under the menu: the focus would be lost) - once the menu shows
- * (a hidden one takes no focus).
+ * Opens the profile menu over [button]: 4px over the corner of its [picture] - the top right one in the upper half
+ * of the window, else the bottom left one -, at least 12px inside the window. byKeyboard: the focus goes to the first
+ * entry (the button hides under the menu: the focus would be lost) - once the menu shows (a hidden one takes no focus).
  */
-export function openProfileMenu(button: HTMLElement, byKeyboard = false) {
+export function openProfileMenu(button: HTMLElement, byKeyboard = false, picture: HTMLElement = button) {
   profileButton = button;
-  const box = button.getBoundingClientRect();
-  setProfileMenuPosition({ top: Math.max(4, box.top - 4), right: Math.max(12, document.documentElement.clientWidth - box.right - 4) });
+  const box = picture.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  setProfileMenuPosition(
+    box.top < clientHeight / 2
+      ? { top: Math.max(4, box.top - 4), right: Math.max(12, clientWidth - box.right - 4) }
+      : { bottom: Math.max(4, clientHeight - box.bottom - 4), left: Math.max(12, box.left - 4) }
+  );
   setProfileMenuOpen(true);
   if (byKeyboard) onFlush(() => document.querySelector<HTMLElement>('#profileDropdown [role="menuitem"]')?.focus());
+}
+/** A profile button's click: opens or closes the menu (a click without a pointer - detail 0 - came from the keyboard
+ *  or a screen reader). */
+export function toggleProfileMenu(e: MouseEvent & { currentTarget: HTMLElement }, picture?: HTMLElement) {
+  if (profileMenuOpen()) closeProfileMenu();
+  else openProfileMenu(e.currentTarget, e.detail === 0, picture);
 }
 /** Closes the profile menu; returnFocus: the focus goes back to the profile button (Escape), once the menu is hidden. */
 export function closeProfileMenu(returnFocus = false) {

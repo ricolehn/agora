@@ -1,6 +1,7 @@
 // The profile menu like the Android app's (a simple fade instead of its animation): a glass panel with 28px corners
 // that hangs a little over the profile button, the same picture at its top left next to name and e-mail, then the
-// entries - icons centred under the picture, labels in line with the name. The page behind is dimmed.
+// entries - icons centred under the picture, labels in line with the name. From the sidebar's foot it opens upwards,
+// the picture at its bottom left. The page behind is dimmed.
 import type { JSX } from '@solidjs/web';
 import { Show } from 'solid-js';
 import { logout } from '../app/auth';
@@ -60,6 +61,7 @@ function MenuItem(props: { icon: IconName; danger?: boolean; onClick: () => void
 
 export function ProfileMenu() {
   const open = () => profileMenuOpen();
+  const upwards = () => 'bottom' in profileMenuPosition();
   const go = (tab: 'settings' | 'super-admin-settings') => {
     closeProfileMenu();
     switchTab(tab);
@@ -76,11 +78,12 @@ export function ProfileMenu() {
         // The arrows go from entry to entry; Escape and Tab leave it, back to the profile button
         onKeyDown={e => onMenuKeyDown(e, () => closeProfileMenu(true))}
         class={[
-          'fixed z-[1101] flex w-max max-w-[min(300px,calc(100vw-24px))] min-w-[240px] flex-col rounded-[28px] border border-transparent p-2',
+          'fixed z-[1101] flex w-max max-w-[min(300px,calc(100vw-24px))] min-w-[240px] rounded-[28px] border border-transparent p-2',
+          upwards() ? 'flex-col-reverse' : 'flex-col',
           'bg-[var(--frost-surface)] shadow-[var(--shadow-lg),0_0_0_1px_var(--hairline)] [backdrop-filter:var(--frost)] [--profile-pic:38px] md:[--profile-pic:44px]',
           fade(open())
         ]}
-        style={{ top: `${profileMenuPosition().top}px`, right: `${profileMenuPosition().right}px` }}
+        style={Object.fromEntries(Object.entries(profileMenuPosition()).map(([side, px]) => [side, `${px}px`]))}
       >
         <div class="flex min-w-0 items-center gap-3">
           <span class="flex shrink-0" aria-hidden="true">
@@ -93,7 +96,7 @@ export function ProfileMenu() {
             <div class="mt-px truncate text-80 text-text-secondary">{currentUser()?.email || ''}</div>
           </div>
         </div>
-        <div class="mt-2 mb-1 h-px bg-border-light" />
+        <div class={['h-px bg-border-light', upwards() ? 'mt-1 mb-2' : 'mt-2 mb-1']} />
         <div role="menu" aria-label={t('profile_menu', 'Profile menu')}>
           <MenuItem icon="gear" onClick={() => go('settings')}>
             {t('nav_settings', 'Settings')}

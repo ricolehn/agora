@@ -18,7 +18,7 @@ describe('the app shell (browser)', { skip: skipReason || false }, () => {
   test('signing in shows the app; signing out leaves no session behind and the next start asks to sign in at once', async () => {
     const { page, go } = await app.signIn('max');
     assert.equal(await page.evaluate(() => localStorage.getItem('agora-is-logged-in')), 'true');
-    await page.locator('header button[aria-haspopup="menu"]').click();
+    await page.locator('#app-sidebar button[aria-haspopup="menu"]').click();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await page.locator('#login-email').waitFor();
     const stored = await page.evaluate(() => Object.keys(localStorage));
@@ -48,7 +48,7 @@ describe('the app shell (browser)', { skip: skipReason || false }, () => {
     await until(() => page.evaluate(() => document.documentElement.lang === 'de'), 'the German texts');
     await page.reload({ waitUntil: 'domcontentloaded' });
     assert.equal(await page.locator('#login-email').isVisible(), false, 'the sign-in does not flash up while the session is restored');
-    await page.locator('header button[aria-haspopup="menu"]').waitFor();
+    await page.locator('#app-sidebar button[aria-haspopup="menu"]').waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'de');
     // Back to the defaults for the other tests of this account
@@ -60,7 +60,7 @@ describe('the app shell (browser)', { skip: skipReason || false }, () => {
 
   test('the profile menu: Enter opens it on its first entry, the arrows go round, Escape goes back to the button', async () => {
     const { page } = await app.signIn('max');
-    const button = page.locator('header button[aria-haspopup="menu"]');
+    const button = page.locator('#app-sidebar button[aria-haspopup="menu"]');
     await button.focus();
     await page.keyboard.press('Enter');
     const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());

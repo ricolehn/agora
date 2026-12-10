@@ -17,10 +17,10 @@ describe('settings (browser)', { skip: skipReason || false }, () => {
   after(() => app?.close());
   afterEach(() => app.endTest());
 
-  test('a new profile picture is cropped, saved and shown in the header', async () => {
+  test('a new profile picture is cropped, saved and shown in the sidebar', async () => {
     const max = await app.signIn('max');
     await max.go('/settings/profile');
-    const avatar = max.page.locator('header button[aria-haspopup="menu"] img');
+    const avatar = max.page.locator('#app-sidebar button[aria-haspopup="menu"] img');
     assert.equal(await avatar.count(), 0, 'the initials at first');
     await max.page.locator('#profile-pic-input').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: pngImage(320, 240) });
     const crop = max.page.getByRole('dialog', { name: 'Crop Profile Picture' });
@@ -74,7 +74,7 @@ describe('settings (browser)', { skip: skipReason || false }, () => {
     assert.equal(await page.locator('#reg-email').inputValue(), 'lena@test.local');
     await page.locator('#reg-code').fill(code);
     await page.locator('#register-form').getByRole('button', { name: 'Register' }).click();
-    await page.locator('header button[aria-haspopup="menu"]').waitFor({ timeout: 15000 });
+    await page.locator('#app-sidebar button[aria-haspopup="menu"]').waitFor({ timeout: 15000 });
   });
 
   test('notifications: e-mail turned off stays off after a reload', async () => {

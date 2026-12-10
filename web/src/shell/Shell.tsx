@@ -1,5 +1,5 @@
-// The app's frame: the scrolling page with the header and the tabs, the bottom navigation on phones, the floating
-// action button and the profile menu.
+// The app's frame: the scrolling page with the tabs (and the header on phones), the sidebar on desktop, the bottom
+// navigation on phones, the floating action button and the profile menu.
 import { Errored, For, Show, createMemo } from 'solid-js';
 import { Dynamic } from '@solidjs/web';
 import { tabs } from '../app/registry';
@@ -10,6 +10,7 @@ import { BottomNav } from './BottomNav';
 import { FloatingAction } from './Fab';
 import { Header } from './Header';
 import { ProfileMenu } from './ProfileMenu';
+import { Sidebar } from './Sidebar';
 import { Failed } from '../ui/pages';
 
 /**
@@ -76,7 +77,7 @@ export function Shell() {
     <>
       <div
         class={[
-          'h-full overflow-y-auto scroll-smooth px-5 pt-0 pb-[100px] md:px-[var(--page-gutter)] md:pt-[var(--desktop-header-offset)]',
+          'h-full overflow-y-auto scroll-smooth px-5 pt-0 pb-[100px] md:ml-[var(--sidebar-w)] md:px-[var(--page-gutter)] md:pt-[var(--desktop-page-top)]',
           { 'ai-chat-active': activeTab() === 'ai-chat' }
         ]}
         data-header={headerHidden() ? 'hidden' : 'shown'}
@@ -92,6 +93,7 @@ export function Shell() {
           </main>
         </div>
       </div>
+      <Sidebar />
       <FloatingAction />
       <BottomNav />
       <ProfileMenu />
