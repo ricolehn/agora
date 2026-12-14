@@ -41,7 +41,7 @@ export function AppHead(props: { title: JSX.Element; sticky?: boolean; class?: s
         props.class ?? 'mb-1.5',
         props.sticky && [
           'sticky z-[7] -mx-2 rounded-b-2xl bg-[var(--frost-bg)] p-2 backdrop-blur-[14px] backdrop-saturate-150 transition-[top] duration-[280ms] ease-[cubic-bezier(0.2,0.8,0.2,1)]',
-          'top-[var(--mobile-header-h,68px)] header-hidden:top-0 md:top-[calc(72px-var(--desktop-header-offset))] md:header-hidden:top-[calc(0px-var(--desktop-header-offset))]'
+          'top-[var(--mobile-header-h,68px)] header-hidden:top-0 md:top-[calc(0px-var(--desktop-page-top))]'
         ]
       ]}
     >

@@ -40,12 +40,13 @@ src/
     live.ts           live updates (/api/stream) and their loaders
     pictures.ts       profile pictures
     shell.ts          loading screen, header hide-on-scroll, scroll container, menus
-    nav.ts            main navigation entries and their badges
+    nav.ts            main navigation entries, their badges and the current one
     theme.ts          system / light / dark
     toast.ts          showToast(), confirmAction(), attempt()
     util.ts           small pure helpers
   ui/                 shared components (Button, Modal, form controls, Card, PillTabs, Avatar, Icon, ...)
-  shell/              the app frame (header, navigation, profile menu, FAB, sign-in, overlays)
+  shell/              the app frame (sidebar on desktop, header and bottom bar on phones, profile menu, FAB,
+                      sign-in, overlays)
   features/<area>/    one folder per area; index.ts registers its parts
   lib/                pure logic shared with the tests (finance, songbook, media, AI reply, motifs, AI sign)
   locales/            en.json (source, complete), de.json (translation, may lag behind)

@@ -62,7 +62,8 @@ describe('mentoring (browser)', { skip: skipReason || false }, () => {
     await until(async () => (await messages(max.page)).includes('Hello, may we talk?'), 'the message at the mentor');
     assert.doesNotMatch(await messages(max.page), /Mia/, 'the mentor never sees the name');
     await max.page.locator('#mentoring-chat-input').fill('Of course. When suits you?');
-    await max.page.keyboard.press('Control+Enter');
+    // On a desktop Enter sends (Shift+Enter makes a new line)
+    await max.page.locator('#mentoring-chat-input').press('Enter');
     await until(async () => (await messages(max.page)).includes('Of course. When suits you?'), 'the answer at the mentor');
     // The open chat asks for new messages every few seconds
     await until(async () => (await messages(mia.page)).includes('Of course. When suits you?'), 'the answer at the member', 15000);

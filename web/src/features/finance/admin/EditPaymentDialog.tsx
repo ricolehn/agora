@@ -50,7 +50,17 @@ function changedEntry<T extends { id?: unknown }>(list: T[], id: unknown, fields
 
 /** Opens a booking of the history to change it (only for those who manage the finances). */
 export function openEditPayment(tx: Transaction) {
-  if (!canManageFinances()) return;
+  if (fillEditForm(tx)) openModal('edit-payment-modal');
+}
+
+/** Asks whether to delete a booking of the history, then deletes it (only for those who manage the finances). */
+export function deleteBooking(tx: Transaction) {
+  if (fillEditForm(tx)) openModal('confirm-delete-modal');
+}
+
+/** Takes a booking into the edit form; false: it cannot be edited. */
+function fillEditForm(tx: Transaction) {
+  if (!canManageFinances()) return false;
   const type = (({ pay: 'payment', don: 'donation', exp: 'expense' }) as Record<string, EntryType>)[tx.type] || (tx.type as EntryType);
   const personId = tx.personId || null;
   const paymentId = tx.paymentId || null;
@@ -62,7 +72,10 @@ export function openEditPayment(tx: Transaction) {
     if (idx >= 0) targetIndex = idx;
     payment = safeList(person.payments)[targetIndex] || payment;
   }
-  if (!payment) return console.error('openEditPayment: no payment structure resolved.', { personId, paymentId, targetIndex, type });
+  if (!payment) {
+    console.error('openEditPayment: no payment structure resolved.', { personId, paymentId, targetIndex, type });
+    return false;
+  }
 
   const isExpense = type === 'expense';
   const prefix = ({ donation: `[${t('report_type_donation', 'Donation')}] `, expense: `[${t('report_type_expense', 'Expense')}] ` } as Record<string, string>)[type] || '';
@@ -73,7 +86,7 @@ export function openEditPayment(tx: Transaction) {
   setIssuer(isExpense ? payment.issuer || payment.name || '' : '');
   setReceipts(isExpense ? parseReceipts(payment.receipt) : []);
   setSaving(false);
-  openModal('edit-payment-modal');
+  return true;
 }
 
 async function saveEditedPayment() {
@@ -133,7 +146,7 @@ async function confirmDeleteRecordedPayment() {
   const opened = edited();
   if (!canManageFinances() || !opened) return;
   const { type, personId, paymentId } = opened;
-  closeMultipleModals(['confirm-delete-modal', 'edit-payment-modal']);
+  closeMultipleModals(['confirm-delete-modal', 'edit-payment-modal', 'transaction-details-modal']);
   try {
     if (type === 'payment') {
       await mutatePerson(personId!, draft => {

@@ -7,7 +7,8 @@ import { Icon } from '../../ui/Icon';
 import { Modal } from '../../ui/Modal';
 import { DetailEditor } from './DetailEditor';
 import { DetailView } from './DetailView';
-import { EVENT_DIALOG_ID, currentDetailEvent, detailEditing, detailShown } from './store';
+import { SignUpBar } from './Registration';
+import { EVENT_DIALOG_ID, currentDetailEvent, detailEditing, detailShown, isEventPast } from './store';
 
 /** The round back button (it stays in place while the page scrolls); dialogId: the page it closes (the event page). */
 export function FloatingBackButton(props: { dialogId?: string }) {
@@ -35,6 +36,11 @@ export function EventDialog() {
     const ev = currentDetailEvent();
     return ev ? `${ev.id}:${detailShown()}` : '';
   });
+  // As long as one can still sign up: the bar at the foot
+  const signUp = () => {
+    const ev = currentDetailEvent();
+    return !detailEditing() && ev?.requiresRegistration && !isEventPast(ev) ? ev : null;
+  };
   return (
     <Modal id={EVENT_DIALOG_ID} page class="overflow-hidden" labelledBy={detailEditing() ? 'detail-edit-heading' : 'detail-modal-title'}>
       <FloatingBackButton />
@@ -48,6 +54,7 @@ export function EventDialog() {
           </Show>
         </Show>
       </div>
+      <Show when={signUp()}>{ev => <SignUpBar event={ev()} />}</Show>
     </Modal>
   );
 }

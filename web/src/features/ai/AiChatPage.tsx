@@ -6,6 +6,7 @@ import { t } from '../../app/i18n';
 import { switchTab, tabSlide } from '../../app/router';
 import { canViewFinances, currentUser } from '../../app/session';
 import { fullName } from '../../app/util';
+import { chatInputHint } from '../../ui/chatInput';
 import { Icon, type IconName } from '../../ui/Icon';
 import { AiReplyRow } from './AiReply';
 import { AiSign } from './AiSign';
@@ -115,7 +116,7 @@ function ChatInput() {
   return (
     <div
       ref={el => (chatElements.inputBar = el)}
-      class="fixed z-[1001] animate-[aiChatFadeIn_0.4s_cubic-bezier(0.25,1,0.5,1)] bg-(--frost-surface) backdrop-blur-[14px] backdrop-saturate-150 max-md:inset-x-0 max-md:bottom-[calc(var(--mobile-bottom-nav-offset)-1px)] max-md:border-t max-md:border-hairline max-md:px-3 max-md:pt-2 max-md:pb-2.5 md:bottom-5 md:left-1/2 md:w-[calc(100%-40px)] md:max-w-[760px] md:-translate-x-1/2 md:rounded-[18px] md:border md:border-hairline md:px-[18px] md:py-3 md:shadow-card-md"
+      class="fixed z-[1001] animate-[aiChatFadeIn_0.4s_cubic-bezier(0.25,1,0.5,1)] bg-(--frost-surface) backdrop-blur-[14px] backdrop-saturate-150 max-md:inset-x-0 max-md:bottom-[calc(var(--mobile-bottom-nav-offset)-1px)] max-md:border-t max-md:border-hairline max-md:px-3 max-md:pt-2 max-md:pb-2.5 md:bottom-5 md:left-[calc(50%+var(--sidebar-w)/2)] md:w-[calc(100%-var(--sidebar-w)-40px)] md:max-w-[760px] md:-translate-x-1/2 md:rounded-[18px] md:border md:border-hairline md:px-[18px] md:py-3 md:shadow-card-md"
     >
       {/* One rounded field; the send button turns teal once there is text */}
       <div class="group/input box-border flex items-center gap-2 rounded-3xl border border-hairline bg-surface py-[5px] pr-1.5 pl-4 shadow-card transition-[border-color,box-shadow] duration-200 focus-within:border-[rgba(var(--brand-rgb),0.45)] focus-within:shadow-ring">
@@ -124,7 +125,7 @@ function ChatInput() {
           rows={1}
           class="m-0 block h-6 min-h-6 flex-1 resize-none border-none bg-transparent p-0 text-95 leading-6 text-text shadow-none outline-none"
           placeholder={t('ai_chat_input_placeholder', 'Type a message…')}
-          title={t('chat_enter_hint', 'Enter for new line, Ctrl+Enter to send')}
+          title={chatInputHint()}
           aria-label={t('ai_chat_input_aria', 'Enter a message for the AI')}
           onKeyDown={onAiInputKey}
           onInput={e => adjustAiInputHeight(e.currentTarget)}

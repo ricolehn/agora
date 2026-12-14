@@ -1,17 +1,18 @@
 // The fee list: accounts without a finance record to assign, then the paying members - overdue on the left (above on
 // phones), up to date on the right - searchable by name. A member's card opens to the fee state, the standing orders,
-// the actions of the treasury and the history.
+// the actions of the treasury and the history; wide windows show these beside the list (overdue above current).
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { db, ref, update } from '../../../app/api';
 import { dataLoaded, findPerson, people, replacePersonInMemory, users, type Person } from '../../../app/data';
 import { euro, formatDateFast, getStatusLabels, t, translateStatusText, type MemberStatus } from '../../../app/i18n';
 import { canManageFinances } from '../../../app/session';
+import { twoPanes } from '../../../app/shell';
 import { attempt, showToast } from '../../../app/toast';
 import { safeList } from '../../../app/util';
 import { Avatar } from '../../../ui/Avatar';
 import { Button } from '../../../ui/Button';
 import { Card } from '../../../ui/Card';
-import { SearchInput } from '../../../ui/feedback';
+import { EmptyState, SearchInput } from '../../../ui/feedback';
 import { Select } from '../../../ui/form';
 import { Icon, type IconName } from '../../../ui/Icon';
 import { openChangeStatusModal, openEndStandingOrderModal, openPaymentModal, sendStatusEmail } from '../member/api';
@@ -167,9 +168,61 @@ function PersonDetails(props: { person: Person }) {
   );
 }
 
+/** Picture, name and status of a member: the head of their card and of the pane beside the list. */
+function PersonName(props: { person: Person; size: number }) {
+  return (
+    <>
+      <Avatar uid={props.person.uid || props.person.data?.uid} name={props.person.name} size={props.size} />
+      <div class="flex min-w-0 flex-auto flex-col gap-0.5">
+        <div class="line-clamp-2 text-100 leading-[1.25] font-[650] tracking-[-0.01em] [overflow-wrap:anywhere] text-text">{props.person.name}</div>
+        <span class="text-80 font-medium text-text-secondary">{statusLabel(currentStatusOf(props.person))}</span>
+      </div>
+    </>
+  );
+}
+
+/** Wide windows: the chosen member beside the list, scrolling on its own (it ends above the action button). */
+function PersonPane() {
+  const person = () => findPerson(openPersonId());
+  return (
+    <aside
+      class={[
+        'sticky top-0 max-h-[calc(100dvh-var(--desktop-page-top)-100px)] overflow-y-auto',
+        // Nobody chosen: the empty state is the card
+        { 'rounded-[20px] border border-hairline bg-surface shadow-card': !!person() }
+      ]}
+    >
+      <Show
+        when={person()}
+        fallback={
+          <EmptyState
+            class="py-16"
+            iconClass="bg-brand/12 text-primary"
+            icon={<Icon name="users" size={28} />}
+            title={t('people_pick_title', 'Choose a member')}
+            text={t('people_pick_text', 'Their fees, standing orders and history show here.')}
+          />
+        }
+      >
+        {person => (
+          <>
+            <div class="flex items-center gap-3 border-b border-border-light px-4 py-3.5">
+              <PersonName person={person()} size={48} />
+            </div>
+            <PersonDetails person={person()} />
+          </>
+        )}
+      </Show>
+    </aside>
+  );
+}
+
 // --- A member in the list ---
 function PersonCard(props: { person: Person }) {
-  const open = () => openPersonId() === props.person.id;
+  const chosen = () => openPersonId() === props.person.id;
+  // The card opens in place; in two panes the chosen one is marked and shows beside the list
+  const open = () => chosen() && !twoPanes();
+  const marked = () => chosen() && twoPanes();
   // The details are drawn the first time the card opens (most cards are never opened)
   const drawn = createMemo<boolean>(prev => !!prev || open());
   const meta = () => statusMetaOf(props.person);
@@ -185,20 +238,19 @@ function PersonCard(props: { person: Person }) {
       <div
         class={[
           'relative z-[2] cursor-pointer bg-surface px-3.5 py-3 transition-[transform,opacity,box-shadow,background-color,border-color,color] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] focus:outline-none active:scale-[0.97]',
-          open() ? 'rounded-t-[18px] border-b border-border-light' : 'rounded-[18px] border border-hairline shadow-card'
+          open()
+            ? 'rounded-t-[18px] border-b border-border-light'
+            : ['rounded-[18px] border', marked() ? 'border-primary shadow-[0_0_0_2px_rgba(var(--brand-rgb),0.2)]' : 'border-hairline shadow-card']
         ]}
         role="button"
         tabindex="0"
-        aria-expanded={open() ? 'true' : 'false'}
+        aria-expanded={twoPanes() ? undefined : open() ? 'true' : 'false'}
+        aria-current={marked() ? 'true' : undefined}
         onClick={toggle}
         onKeyDown={e => onActivateKey(e, () => toggle())}
       >
         <div class="flex w-full items-center justify-start gap-3">
-          <Avatar uid={props.person.uid || props.person.data?.uid} name={props.person.name} size={42} initialsClass="text-82" />
-          <div class="flex min-w-0 flex-auto flex-col gap-0.5">
-            <div class="line-clamp-2 text-100 leading-[1.25] font-[650] tracking-[-0.01em] [overflow-wrap:anywhere] text-text">{props.person.name}</div>
-            <span class="text-80 font-medium text-text-secondary">{statusLabel(currentStatusOf(props.person))}</span>
-          </div>
+          <PersonName person={props.person} size={42} />
           <div class="flex max-w-[34%] min-w-0 flex-none flex-col items-end gap-[3px]">
             <Show when={!covered()}>
               <span class={['inline-block rounded-[99px] px-2.5 py-[3px] text-75 font-[650] whitespace-nowrap', PAY_PILL[payStateOf(props.person)]]}>
@@ -218,7 +270,7 @@ function PersonCard(props: { person: Person }) {
           <span
             class={[
               'inline-block shrink-0 text-125 leading-none transition-transform duration-300 ease-[ease]',
-              open() ? 'rotate-90 text-primary opacity-100' : 'text-text-secondary opacity-55'
+              open() ? 'rotate-90 text-primary opacity-100' : marked() ? 'text-primary' : 'text-text-secondary opacity-55'
             ]}
             aria-hidden="true"
           >
@@ -317,32 +369,37 @@ export function MembersPage() {
   const overdue = createMemo(() => paying().filter(p => statusMetaOf(p).isOverdue && matches(p)).sort(byName));
   const current = createMemo(() => paying().filter(p => !statusMetaOf(p).isOverdue && matches(p)).sort(byName));
   return (
-    <div>
-      <div class="mb-5 flex items-center justify-between">
-        <h2 class="text-120 font-extrabold">{t('nav_people', 'Members')}</h2>
-      </div>
-      <SearchInput
-        id="people-search"
-        class="mb-[15px]"
-        value={peopleSearch()}
-        onInput={setPeopleSearch}
-        placeholder={t('search_placeholder', 'Search...')}
-      />
-      <UnlinkedUsers />
-      <Show when={paying().length}>
-        <div id="peopleList" class="flex flex-col gap-5 md:grid md:grid-cols-2 md:items-start md:gap-[30px]">
-          <PeopleColumn people={overdue()} title={t('overdue_header', 'Overdue')} color="var(--danger)" />
-          <PeopleColumn people={current()} title={t('current_members_header', 'Current Members')} color="var(--success)" />
+    <div class="wide:grid wide:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] wide:items-start wide:gap-8">
+      <div>
+        <div class="mb-5 flex items-center justify-between">
+          <h2 class="text-120 font-extrabold">{t('nav_people', 'Members')}</h2>
         </div>
-        <Show when={peopleTerm() && !overdue().length && !current().length}>
-          <p class="my-2 px-3 py-6 text-center text-90 text-text-secondary">{t('people_no_match', 'No member matches your search.')}</p>
+        <SearchInput
+          id="people-search"
+          class="mb-[15px]"
+          value={peopleSearch()}
+          onInput={setPeopleSearch}
+          placeholder={t('search_placeholder', 'Search...')}
+        />
+        <UnlinkedUsers />
+        <Show when={paying().length}>
+          <div id="peopleList" class="flex flex-col gap-5 md:grid md:grid-cols-2 md:items-start md:gap-[30px] wide:flex wide:items-stretch">
+            <PeopleColumn people={overdue()} title={t('overdue_header', 'Overdue')} color="var(--danger)" />
+            <PeopleColumn people={current()} title={t('current_members_header', 'Current Members')} color="var(--success)" />
+          </div>
+          <Show when={peopleTerm() && !overdue().length && !current().length}>
+            <p class="my-2 px-3 py-6 text-center text-90 text-text-secondary">{t('people_no_match', 'No member matches your search.')}</p>
+          </Show>
         </Show>
-      </Show>
-      <Show when={dataLoaded() && !paying().length}>
-        <div class="p-10 text-center text-text-secondary">
-          <div class="mb-2.5 text-[3rem]">👥</div>
-          <p>{t('no_members_yet', 'No members yet.')}</p>
-        </div>
+        <Show when={dataLoaded() && !paying().length}>
+          <div class="p-10 text-center text-text-secondary">
+            <div class="mb-2.5 text-[3rem]">👥</div>
+            <p>{t('no_members_yet', 'No members yet.')}</p>
+          </div>
+        </Show>
+      </div>
+      <Show when={twoPanes()}>
+        <PersonPane />
       </Show>
     </div>
   );

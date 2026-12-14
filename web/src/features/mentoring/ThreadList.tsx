@@ -1,4 +1,5 @@
-// The conversations beside the chat (instead of it on phones): a filter and one card per conversation.
+// The conversations beside the chat (instead of it on phones): a filter and one card per conversation - on desktop a
+// row of the list in the frame beside the chat.
 import { For, Show, createMemo } from 'solid-js';
 import { t } from '../../app/i18n';
 import { Avatar } from '../../ui/Avatar';
@@ -7,25 +8,41 @@ import { CountBadge, SearchInput } from '../../ui/feedback';
 import { Icon } from '../../ui/Icon';
 import { onActivateKey } from '../../ui/keys';
 import {
-  activeThreadId, inChat, isThreadUnread, openMentoringThread, setThreadSearch, switchMentoringSubTab, threadMatches, threadRow,
+  activeThreadId, inChat, isThreadUnread, openMentoringThread, setThreadSearch, switchMentoringSubTab, threadMatches, threadPartner, threadRow,
   threadSearch, threads, threadsLoaded, type Thread
 } from './store';
 
 export function ThreadSidebar() {
   return (
-    <div class={['flex flex-col overflow-hidden bg-transparent', inChat() ? 'max-md:hidden' : 'max-md:w-full']}>
+    <div class={['flex flex-col overflow-hidden bg-transparent md:gap-2 md:border-r md:border-border-light md:p-3', inChat() ? 'max-md:hidden' : 'max-md:w-full']}>
       <SearchInput
         id="mentoring-threads-search-input"
         value={threadSearch()}
         onInput={setThreadSearch}
         placeholder={t('mentoring_search_placeholder', 'Filter contacts...')}
       />
-      <div id="mentoring-threads-list" class="flex flex-1 flex-col gap-2.5 overflow-y-auto px-0.5 pt-0.5 pb-2">
+      <div id="mentoring-threads-list" class="flex flex-1 flex-col gap-2.5 overflow-y-auto px-0.5 pt-0.5 pb-2 md:gap-0.5 md:px-0">
         <Show when={threadsLoaded() && threads().length === 0} fallback={<For each={threads()} keyed={thread => thread.id}>{thread => <ThreadItem thread={thread()} />}</For>}>
           <EmptyThreads />
         </Show>
       </div>
     </div>
+  );
+}
+
+/** The other side's picture: a seeker's shield (they stay anonymous), a mentor's own picture. */
+export function ThreadAvatar(props: { thread: Thread; size: number }) {
+  const partner = () => threadPartner(props.thread);
+  return (
+    <Show when={partner().isMentor} fallback={<Avatar uid={props.thread.mentor} name={partner().name} size={props.size} />}>
+      <div
+        class="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-brand/25 bg-brand/12 text-primary-dark dark:border-[rgba(34,211,238,0.35)] dark:bg-[rgba(34,211,238,0.18)] dark:text-brand"
+        style={{ width: `${props.size}px`, height: `${props.size}px` }}
+        title={partner().name}
+      >
+        <Icon name="shield" size={Math.round(props.size * 0.43)} />
+      </div>
+    </Show>
   );
 }
 
@@ -64,9 +81,12 @@ function ThreadItem(props: { thread: Thread }) {
     <div
       class={[
         threadMatches(props.thread, threadSearch()) ? 'flex' : 'hidden',
-        'relative cursor-pointer select-none items-center gap-3.5 rounded-[20px] border bg-surface px-4 py-3.5 hover:-translate-y-0.5 active:scale-[0.98]',
+        'relative cursor-pointer select-none items-center gap-3.5 rounded-[20px] border bg-surface px-4 py-3.5 active:scale-[0.98] max-md:hover:-translate-y-0.5',
         'transition-[transform,translate,scale,opacity,box-shadow,background-color,border-color,color] duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]',
-        stateClass()
+        stateClass(),
+        // Desktop: a row of the list, without the card's frame and shadow; the open one tinted like the current page
+        'md:rounded-2xl md:border-transparent! md:px-3 md:py-2.5 md:shadow-none! md:before:hidden md:hover:bg-surface-alt',
+        { 'md:bg-nav-pill!': active() }
       ]}
       data-thread-id={props.thread.id}
       // A card that holds other text: a role="button" div, opened with Enter and space like a tap (as the event cards)
@@ -77,14 +97,7 @@ function ThreadItem(props: { thread: Thread }) {
       onKeyDown={e => onActivateKey(e, () => void openMentoringThread(props.thread.id))}
     >
       <div class="relative shrink-0">
-        <Show when={row().isMentor} fallback={<Avatar uid={props.thread.mentor} name={row().name} size={46} initialsClass="text-88" />}>
-          <div
-            class="relative flex size-[46px] items-center justify-center overflow-hidden rounded-full border border-brand/25 bg-brand/12 text-primary-dark dark:border-[rgba(34,211,238,0.35)] dark:bg-[rgba(34,211,238,0.18)] dark:text-brand"
-            title={row().name}
-          >
-            <Icon name="shield" size={20} />
-          </div>
-        </Show>
+        <ThreadAvatar thread={props.thread} size={46} />
         <span
           class={['absolute right-px bottom-px z-[2] size-[11px] rounded-full border-2 border-surface', row().closed ? 'bg-[#a8a29e]' : 'bg-[#10b981]']}
           title={row().closed ? row().closedLabel : t('status_active', 'Active')}
@@ -97,7 +110,8 @@ function ThreadItem(props: { thread: Thread }) {
           </div>
           <div class="shrink-0 text-75 font-medium text-text-secondary">{row().date}</div>
         </div>
-        <div class="flex items-center gap-1.5">
+        {/* Desktop: the picture tells who it is; the pill stays for an ended conversation */}
+        <div class={['flex items-center gap-1.5', { 'md:hidden': !row().closed }]}>
           <span class={[PILL, pillTone()]}>{row().pill}</span>
         </div>
         <div class="flex items-center justify-between gap-1.5">

@@ -4,7 +4,7 @@
 import { createSignal, onFlush, refresh } from 'solid-js';
 import { apiJson, asFailure, errorMessage, errorStatus } from '../../app/api';
 import { programmaticBack } from '../../app/history';
-import { shortDayText, t, timeText } from '../../app/i18n';
+import { intlFormatter, shortDayText, t, timeText } from '../../app/i18n';
 import { closeModal, openModal } from '../../app/modals';
 import { whenPicturesReady } from '../../app/pictures';
 import { sendReport } from '../../app/reports';
@@ -391,12 +391,27 @@ async function loadMentoringMessages(threadId: string, isPoll = false) {
   }
 }
 
-/** Time of a chat message: "14:05" today, "3 Nov, 14:05" before (only the time made old messages look new). */
-export function chatTime(iso: string | undefined) {
+const messageDate = (iso: string | undefined) => {
   const d = iso ? new Date(iso) : null;
-  if (!d || Number.isNaN(d.getTime())) return '';
-  const time = timeText(d);
-  return d.toDateString() === new Date().toDateString() ? time : `${shortDayText(d)}, ${time}`;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+};
+
+/** Time of a chat message ("14:05"); its day stands above the day's messages (chatDay). */
+export function chatTime(iso: string | undefined) {
+  const d = messageDate(iso);
+  return d ? timeText(d) : '';
+}
+
+/** The day above a chat's messages: "Today", "Yesterday", else weekday and date ("Thursday, 10 December", with the year
+ *  when it is another one). */
+export function chatDay(iso: string | undefined) {
+  const d = messageDate(iso);
+  if (!d) return '';
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return t('home_today', 'Today');
+  if (d.toDateString() === new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).toDateString()) return t('chat_yesterday', 'Yesterday');
+  const year = d.getFullYear() === today.getFullYear() ? undefined : 'numeric';
+  return intlFormatter(Intl.DateTimeFormat, { weekday: 'long', day: 'numeric', month: 'long', year }).format(d);
 }
 
 export async function sendMentoringMessage() {

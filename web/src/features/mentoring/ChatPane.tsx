@@ -4,11 +4,12 @@ import { For, Show, createEffect, onSettled } from 'solid-js';
 import { t } from '../../app/i18n';
 import { isCurrentUser } from '../../app/session';
 import { Button } from '../../ui/Button';
-import { fitChatInput, onChatInputKey } from '../../ui/chatInput';
+import { chatInputHint, fitChatInput, onChatInputKey } from '../../ui/chatInput';
 import { Icon } from '../../ui/Icon';
 import { onMenuKeyDown } from '../../ui/keys';
+import { ThreadAvatar } from './ThreadList';
 import {
-  blockCurrentThread, chatFullscreen, chatTime, closeMentoringChatMobile, draft, inChat, menuOpen, pane, paneMessageList, paneThread,
+  blockCurrentThread, chatDay, chatFullscreen, chatTime, closeMentoringChatMobile, draft, inChat, menuOpen, pane, paneMessageList, paneThread,
   reportCurrentThread, sendMentoringMessage, sending, setDraft, setMenuOpen, setMessagesElement, threadPartner, toggleChatMenu,
   toggleCloseCurrentThread, type ChatMessage, type SendingMessage
 } from './store';
@@ -16,12 +17,13 @@ import {
 const isClosed = () => paneThread()?.status === 'closed';
 
 export function ChatPane() {
-  // Phones: hidden beside the list, the list's place in a chat, the whole screen when opened there
+  // Phones: hidden beside the list, a card in the list's place in a chat, the whole screen when opened there. Desktop:
+  // the frame around the list and the chat is the card
   const layout = () => {
     if (!inChat()) return 'max-md:hidden';
-    if (!chatFullscreen()) return 'max-md:w-full';
+    if (!chatFullscreen()) return 'max-md:w-full max-md:rounded-[20px] max-md:border max-md:border-border-light max-md:shadow-card';
     return [
-      'max-md:fixed max-md:inset-0 max-md:z-[1002] max-md:h-dvh max-md:w-screen max-md:rounded-none max-md:border-0 max-md:bg-bg max-md:shadow-none',
+      'max-md:fixed max-md:inset-0 max-md:z-[1002] max-md:h-dvh max-md:w-screen max-md:bg-bg',
       'max-md:pt-[env(safe-area-inset-top,0px)] max-md:pb-[env(safe-area-inset-bottom,0px)]'
     ];
   };
@@ -30,7 +32,7 @@ export function ChatPane() {
       id="mentoring-chat-pane"
       // mentoring.css: the tab does not slide in under the chat that covers the screen
       data-chat-fullscreen={chatFullscreen() ? '' : undefined}
-      class={['flex h-full flex-col overflow-hidden rounded-[20px] border border-border-light bg-surface shadow-card', layout()]}
+      class={['flex h-full min-h-0 flex-col overflow-hidden bg-surface', layout()]}
     >
       <ChatHeader />
       <MessageList />
@@ -73,6 +75,7 @@ function ChatHeader() {
         <Icon name="chevronLeftSharp" size={18} strokeWidth={2.5} class={chatFullscreen() ? 'hidden' : 'block'} />
         <Icon name="arrowLeft" size={20} strokeWidth={2.5} class={chatFullscreen() ? 'block' : 'hidden'} />
       </button>
+      <Show when={pane() && paneThread()}>{thread => <ThreadAvatar thread={thread()} size={40} />}</Show>
       <div class={['flex flex-1 flex-col gap-px', { 'max-md:min-w-0 max-md:items-start max-md:text-left': chatFullscreen() }]}>
         <div id="mentoring-chat-title" class={['text-105 font-extrabold text-text', { 'max-md:text-110': chatFullscreen() }]}>
           {pane() ? partner().name : t('mentoring_no_chat_selected_title', 'No conversation selected')}
@@ -172,7 +175,10 @@ function MessageList() {
     <div
       ref={el => setMessagesElement(el)}
       id="mentoring-chat-messages"
-      class={['flex flex-1 flex-col gap-2.5 overflow-y-auto scroll-smooth p-[18px]', { 'max-md:min-h-0 max-md:px-3.5 max-md:py-2': chatFullscreen() }]}
+      class={[
+        'flex flex-1 flex-col overflow-y-auto overscroll-contain scroll-smooth bg-bg p-[18px] md:px-6',
+        { 'max-md:min-h-0 max-md:px-3.5 max-md:py-2': chatFullscreen() }
+      ]}
     >
       <Show
         when={pane()}
@@ -183,9 +189,9 @@ function MessageList() {
             <Notice icon="✨" title={t('mentoring_no_messages_yet', 'No messages yet')} text={t('mentoring_start_conversation_desc', 'Start the conversation! Everything you write is strictly confidential.')} />
           </Show>
           <For each={messages() || []} keyed={message => message.id}>
-            {message => <Bubble message={message()} />}
+            {(message, i) => <Bubble message={message()} before={(messages() || [])[i() - 1]} />}
           </For>
-          <For each={sending()}>{entry => <SendingBubble entry={entry} />}</For>
+          <For each={sending()}>{entry => <SendingBubble entry={entry} before={messages()?.at(-1)} />}</For>
         </Show>
       </Show>
     </div>
@@ -202,36 +208,53 @@ function Notice(props: { icon: string; title: string; text: string }) {
   );
 }
 
-const MESSAGE = 'flex max-w-[78%] flex-col max-md:max-w-[88%]';
-const BUBBLE = 'whitespace-pre-wrap px-[15px] py-2.5 text-92 leading-[1.45] [word-break:break-word]';
-const MINE = 'rounded-[18px_18px_4px_18px] bg-gradient-primary text-white shadow-[0_2px_6px_rgba(var(--glow-rgb),0.22)]';
-const TIME = 'mt-[3px] px-1 text-66 text-text-secondary';
+// Like the Android app: the own messages in the brand gradient, the other side's white, the time small in the corner
+const BUBBLE =
+  'relative max-w-[min(72%,560px)] whitespace-pre-wrap px-3.5 py-2 text-92 leading-[1.45] [word-break:break-word] max-md:max-w-[88%]';
+const MINE = 'self-end rounded-[18px_18px_4px_18px] bg-gradient-primary text-white shadow-[0_2px_6px_rgba(var(--glow-rgb),0.22)]';
+const THEIRS = 'self-start rounded-[18px_18px_18px_4px] border border-hairline bg-surface text-text shadow-[0_1px_2px_rgba(var(--glow-rgb),0.08)]';
 
-function Bubble(props: { message: ChatMessage }) {
-  const mine = () => isCurrentUser(props.message.sender);
+/** Room between messages: a run of one side's stands close together, the other side's answer a little apart. */
+const gapAfter = (before: ChatMessage | undefined, mine: boolean) => (before && isCurrentUser(before.sender) === mine ? 'mt-1' : 'mt-3');
+
+/** The time in the bubble's corner; a copy that cannot be seen keeps room for it at the end of the last line. */
+function Stamp(props: { text: string; mine: boolean }) {
   return (
-    <div class={[MESSAGE, mine() ? 'items-end self-end' : 'items-start self-start']}>
-      <Show when={!mine()}>
-        <div class="mb-0.5 px-1 text-75 font-bold text-primary-dark dark:text-primary">
-          {props.message.sender_name || t('mentoring_partner_generic', 'Conversation partner')}
+    <>
+      <span class="invisible ml-2 text-66" aria-hidden="true">
+        {props.text}
+      </span>
+      <span class={['absolute right-3 bottom-1 text-66 leading-none', props.mine ? 'text-white/80' : 'text-text-secondary']}>{props.text}</span>
+    </>
+  );
+}
+
+function Bubble(props: { message: ChatMessage; before?: ChatMessage }) {
+  const mine = () => isCurrentUser(props.message.sender);
+  const day = () => chatDay(props.message.created);
+  // A new day starts with its date in the middle
+  const newDay = () => !!day() && (!props.before || chatDay(props.before.created) !== day());
+  return (
+    <>
+      <Show when={newDay()}>
+        <div class="mt-3 mb-2 self-center rounded-full bg-surface px-3 py-1 text-72 font-semibold text-text-secondary shadow-[0_1px_2px_rgba(var(--glow-rgb),0.08)] first:mt-0">
+          {day()}
         </div>
       </Show>
-      <div class={[BUBBLE, mine() ? MINE : 'rounded-[18px_18px_18px_4px] border border-border-light bg-surface-alt text-text shadow-[0_1px_3px_rgba(0,0,0,0.04)]']}>
+      <div class={[BUBBLE, mine() ? MINE : THEIRS, newDay() ? 'mt-0' : gapAfter(props.before, mine())]}>
         {props.message.message || props.message.text || ''}
+        <Stamp text={chatTime(props.message.created)} mine={mine()} />
       </div>
-      <div class={TIME}>{chatTime(props.message.created)}</div>
-    </div>
+    </>
   );
 }
 
 /** The own message while it is on its way (as before: with the time and "Sending…"). */
-function SendingBubble(props: { entry: SendingMessage }) {
+function SendingBubble(props: { entry: SendingMessage; before?: ChatMessage }) {
   return (
-    <div class={[MESSAGE, 'items-end self-end']}>
-      <div class={[BUBBLE, MINE]}>{props.entry.text}</div>
-      <div class={TIME}>
-        {props.entry.time} • {t('mentoring_sending_optimistic', 'Sending…')}
-      </div>
+    <div class={[BUBBLE, MINE, gapAfter(props.before, true)]}>
+      {props.entry.text}
+      <Stamp text={`${props.entry.time} • ${t('mentoring_sending_optimistic', 'Sending…')}`} mine />
     </div>
   );
 }
@@ -252,7 +275,7 @@ function ChatInput() {
           rows={1}
           value={draft()}
           placeholder={t('mentoring_chat_input_placeholder', 'Write a confidential message…')}
-          title={t('chat_enter_hint', 'Enter for new line, Ctrl+Enter to send')}
+          title={chatInputHint()}
           class="m-0 block h-6 max-h-[110px] min-h-6 flex-1 resize-none border-none bg-transparent p-0 font-[inherit] text-95 leading-6 text-text shadow-none outline-none"
           onInput={e => setDraft(e.currentTarget.value)}
           onKeyDown={e => onChatInputKey(e, () => void sendMentoringMessage())}

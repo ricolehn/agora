@@ -30,7 +30,7 @@ function PageHead() {
       class={[
         'sticky z-[7] -mx-2 mb-3 max-w-[760px] rounded-b-2xl bg-[var(--frost-bg)] p-2 [-webkit-backdrop-filter:var(--frost)] [backdrop-filter:var(--frost)]',
         'transition-[top] duration-[280ms] ease-[cubic-bezier(0.2,0.8,0.2,1)]',
-        'top-[var(--mobile-header-h,68px)] header-hidden:top-0 md:top-[calc(72px-var(--desktop-header-offset))] md:header-hidden:top-[calc(0px-var(--desktop-header-offset))]'
+        'top-[var(--mobile-header-h,68px)] header-hidden:top-0 md:top-[calc(0px-var(--desktop-page-top))]'
       ]}
     >
       <div class="flex items-center gap-3">

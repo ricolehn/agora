@@ -68,7 +68,8 @@ describe('events (browser)', { skip: skipReason || false }, () => {
     await openEvent(max, 'Summer party');
     await page$(max).getByRole('button', { name: 'Register' }).click();
     await max.toast('Registered successfully!');
-    await page$(max).getByText('You are registered').waitFor();
+    // The bar at the foot says so
+    await page$(max).getByText("You're in").waitFor();
 
     const mia = await app.signIn('mia');
     await openEvent(mia, 'Summer party');
@@ -77,14 +78,14 @@ describe('events (browser)', { skip: skipReason || false }, () => {
 
     const theo = await app.signIn('treasurer');
     await openEvent(theo, 'Summer party');
-    await page$(theo).getByRole('button', { name: 'Join the waiting list' }).click();
+    await page$(theo).getByRole('button', { name: 'Waiting list' }).click();
     await theo.toast('Added to the waiting list');
-    await page$(theo).getByText('You are on the waiting list').waitFor();
+    await page$(theo).getByRole('button', { name: 'Leave' }).waitFor();
 
     await page$(max).getByRole('button', { name: 'Unregister' }).click();
     await max.toast('Unregistered');
     await openEvent(theo, 'Summer party');
-    await page$(theo).getByText('You are registered').waitFor();
+    await page$(theo).getByText("You're in").waitFor();
   });
 
   test('the manager sees the participants and removes one', async () => {
@@ -111,7 +112,7 @@ describe('events (browser)', { skip: skipReason || false }, () => {
   test('the duty plan: the manager asks a member, who accepts on the start page', async () => {
     const owner = await app.signIn('owner');
     await openEvent(owner, 'Summer party in the garden');
-    await owner.page.locator('#detail-modal-duties-details summary').click();
+    await page$(owner).getByRole('tab', { name: 'Plan' }).click();
     await owner.page.locator('#detail-btn-add-duty').click();
     await owner.page.locator('#plan-entry-name').fill('Coffee');
     await owner.page.getByRole('button', { name: 'Ask a person or group' }).click();

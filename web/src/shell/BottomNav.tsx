@@ -1,10 +1,9 @@
 // The navigation at the bottom on phones: frosted glass, the current entry's symbol in a tinted pill.
 import { For, Show } from 'solid-js';
-import { NAV_ENTRIES, type NavEntry } from '../app/nav';
+import { NAV_ENTRIES, isActiveNav, type NavEntry } from '../app/nav';
 import { switchTab } from '../app/router';
 import { CountBadge } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
-import { isActiveNav } from './Header';
 
 function BottomNavItem(props: { entry: NavEntry }) {
   const active = () => isActiveNav(props.entry);
