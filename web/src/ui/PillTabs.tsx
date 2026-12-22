@@ -97,11 +97,15 @@ export function PillTabs<T extends string>(props: {
   options: PillOption<T>[];
   class?: string;
   tabClass?: string;
+  /** radio: the row chooses a value (a radiogroup) instead of switching what is shown below it. */
+  kind?: PillsKind;
+  id?: string;
   'aria-label'?: string;
 }) {
   return (
     <Pills
-      kind="tabs"
+      kind={props.kind ?? 'tabs'}
+      id={props.id}
       aria-label={props['aria-label']}
       class={[
         'flex gap-[3px] rounded-full border border-hairline bg-surface-alt p-[3px] shadow-[inset_0_1px_2px_rgba(48,38,26,0.05)] dark:border-white/5 dark:bg-white/8',

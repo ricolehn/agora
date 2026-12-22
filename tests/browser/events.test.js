@@ -1,5 +1,6 @@
 // Appointments and events in the browser: creating both kinds, the search, registering up to the capacity and the
-// waiting list, the participants, editing, the duty plan (a request and its answer), the public link with a guest's
+// waiting list, the participants, editing, the duty plan (a request and its answer; the entry's card with a place in
+// the order, a song in another key, a note, taking someone off and deleting), the public link with a guest's
 // registration, deleting, a save the server refuses, and events that failed to load.
 const { describe, test, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -114,12 +115,15 @@ describe('events (browser)', { skip: skipReason || false }, () => {
     await openEvent(owner, 'Summer party in the garden');
     await page$(owner).getByRole('tab', { name: 'Plan' }).click();
     await owner.page.locator('#detail-btn-add-duty').click();
-    await owner.page.locator('#plan-entry-name').fill('Coffee');
-    await owner.page.getByRole('button', { name: 'Ask a person or group' }).click();
-    await owner.page.locator('#plan-who-search').fill('Mia');
-    await owner.page.locator('#plan-who-list').getByText('Mia Test').click();
-    await owner.page.locator('#plan-entry-modal').getByRole('button', { name: /^Add & ask/ }).click();
-    await owner.toast('Duty request sent!');
+    const card = owner.page.locator('#plan-entry-modal');
+    await card.locator('#plan-entry-name').fill('Coffee');
+    // Who unfolds in the card: a member picked there is asked once the entry is added
+    await card.locator('#plan-row-who-toggle').click();
+    await card.locator('#plan-who-search').fill('Mia');
+    await card.getByRole('checkbox', { name: 'Mia Test' }).click();
+    await card.locator('#plan-row-who').getByText('When added: one request').waitFor();
+    await card.getByRole('button', { name: 'Add & ask', exact: true }).click();
+    await owner.toast('“Coffee” is under “During the event” · Request sent');
 
     const mia = await app.signIn('mia');
     await mia.go('/');
@@ -127,6 +131,90 @@ describe('events (browser)', { skip: skipReason || false }, () => {
     await request.waitFor({ timeout: 15000 });
     await mia.page.getByRole('button', { name: /Accept/ }).first().click();
     await mia.toast('Duty accepted! You are now assigned to this event.');
+  });
+
+  test('the plan card: an item goes into a gap of the order; a note on a "who" given as text adds no task', async () => {
+    const { http } = app;
+    const created = await http.ok(http.call('owner', 'POST', '/api/events', { title: 'Advent evening', date: inDays(12), startTime: '18:00' }));
+    const eventId = created.event?.id || created.id;
+    await http.ok(http.call('owner', 'PUT', `/api/events/${eventId}/program`, {
+      items: [{ title: 'Arrival & punch', minutes: 30 }, { title: 'Devotion', minutes: 15, who: 'Daniel Krüger' }]
+    }));
+    const owner = await app.signIn('owner');
+    await openEvent(owner, 'Advent evening');
+    await page$(owner).getByRole('tab', { name: 'Plan' }).click();
+    await owner.page.locator('#detail-btn-add-duty').click();
+    const card = owner.page.locator('#plan-entry-modal');
+    await card.locator('#plan-entry-name').fill('Welcome');
+    await card.locator('#plan-row-when-toggle').click();
+    await card.getByRole('radio', { name: 'In the order' }).click();
+    // Between the two items, for 15 minutes: the card says what that does to the rest
+    await card.getByRole('button', { name: 'Put it here, 18:30' }).click();
+    await card.locator('#plan-entry-minutes').getByRole('button', { name: '15 min' }).click();
+    await card.locator('#plan-entry-slot-info').getByText('18:30 – 18:45 · everything after moves back 15 min, ends at 19:00').waitFor();
+    await card.locator('#plan-row-when').getByText('after “Arrival & punch” · 15 min').waitFor();
+    await card.getByRole('button', { name: 'Add', exact: true }).click();
+    await owner.toast('“Welcome” is in the order of service');
+    const program = async () => (await http.ok(http.call('owner', 'GET', `/api/events/${eventId}/program`))).items;
+    assert.deepEqual((await program()).map(item => [item.title, item.minutes]), [['Arrival & punch', 30], ['Welcome', 15], ['Devotion', 15]]);
+
+    // The devotion names its speaker as text only: a note saved for it leaves it so, without an open task
+    await page$(owner).getByRole('button', { name: /Devotion/ }).click();
+    await card.locator('#plan-row-who').getByText('Text only in the order – no request').waitFor();
+    await card.locator('#plan-row-note-toggle').click();
+    await card.locator('#plan-entry-note').fill('Microphone 2');
+    await card.locator('#plan-entry-footer').getByRole('button', { name: 'Save' }).click();
+    await owner.toast('Saved');
+    const devotion = (await program()).find(item => item.title === 'Devotion');
+    assert.deepEqual([devotion.who, devotion.note], ['Daniel Krüger', 'Microphone 2']);
+    const event = (await http.ok(http.call('owner', 'GET', '/api/events'))).find(e => e.id === eventId);
+    assert.deepEqual(event.duties || [], []);
+  });
+
+  test('the plan card: a song of the songbook goes at the end of the order, in the key the band plays', async () => {
+    const { http } = app;
+    const song = await http.ok(http.call('owner', 'POST', '/api/songs', { title: 'Joy to the world', artist: 'Isaac Watts', key: 'D', content: 'Joy to the world, the Lord is come' }));
+    const owner = await app.signIn('owner');
+    await openEvent(owner, 'Advent evening');
+    await page$(owner).getByRole('tab', { name: 'Plan' }).click();
+    await owner.page.locator('#detail-btn-add-duty').click();
+    const card = owner.page.locator('#plan-entry-modal');
+    await card.getByRole('tab', { name: 'Song' }).click();
+    await card.locator('#plan-song-search').fill('joy');
+    await card.locator('#plan-song-list').getByRole('button', { name: /Joy to the world/ }).click();
+    await card.getByText('Isaac Watts · from the songbook').waitFor();
+    await card.locator('#plan-row-when').getByText('19:00 – 19:05').waitFor();
+    await card.locator('#plan-row-key-toggle').click();
+    await card.getByRole('button', { name: 'Key G' }).click();
+    await card.locator('#plan-row-key').getByText('Original: D').waitFor();
+    await card.getByRole('button', { name: 'Add', exact: true }).click();
+    await owner.toast('“Joy to the world” is in the order of service');
+    const eventId = (await http.ok(http.call('owner', 'GET', '/api/events'))).find(e => e.title === 'Advent evening').id;
+    const last = (await http.ok(http.call('owner', 'GET', `/api/events/${eventId}/program`))).items.at(-1);
+    assert.deepEqual([last.songId, last.songKey, last.minutes], [song.id, 'G', 5]);
+  });
+
+  test('the plan card: taking someone off and deleting the entry ask in its footer', async () => {
+    const owner = await app.signIn('owner');
+    await openEvent(owner, 'Summer party in the garden');
+    await page$(owner).getByRole('tab', { name: 'Plan' }).click();
+    await page$(owner).getByRole('button', { name: /Coffee/ }).click();
+    const card = owner.page.locator('#plan-entry-modal');
+    const footer = card.locator('#plan-entry-footer');
+    await card.locator('#plan-row-who-toggle').click();
+    await card.locator('.plan-person', { hasText: 'Mia Test' }).getByText('confirmed').waitFor();
+    await card.getByRole('button', { name: 'Remove Mia Test' }).click();
+    await footer.getByText('Remove Mia Test from “Coffee”?').waitFor();
+    await footer.getByRole('button', { name: 'Remove', exact: true }).click();
+    await owner.toast('Mia Test removed');
+    // The task stays, open again
+    await card.locator('#plan-row-who').getByText('Still open').waitFor();
+    await card.getByRole('button', { name: 'Delete entry' }).click();
+    await footer.getByText('Delete “Coffee” with everyone asked for it?').waitFor();
+    await footer.getByRole('button', { name: 'Delete', exact: true }).click();
+    await owner.toast('Entry deleted');
+    await card.waitFor({ state: 'hidden' });
+    await until(async () => (await page$(owner).getByRole('button', { name: /Coffee/ }).count()) === 0, 'the entry gone from the plan');
   });
 
   test('a public link: a visitor sees the event without an account and registers as a guest', async () => {

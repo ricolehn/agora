@@ -369,8 +369,9 @@ router.post('/api/events', verifyToken, route('The event could not be created', 
   }
 }));
 
-// The event settings are gone from the system settings (every member may create events); the fixed answer stays
-// for app versions that still ask. Before /api/events/:id, which would take "settings" for an event id.
+// The event settings are gone from the system settings (every member may create events); the fixed answer stays:
+// the apps and the web offer its default duties as names for a new entry of the plan, and older app versions still
+// ask for allowMemberCreation. Before /api/events/:id, which would take "settings" for an event id.
 router.get('/api/events/settings', verifyToken, (req, res) => {
   res.json(DEFAULT_EVENT_SETTINGS);
 });

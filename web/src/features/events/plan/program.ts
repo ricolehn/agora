@@ -6,22 +6,16 @@ import { apiJson } from '../../../app/api';
 import { t } from '../../../app/i18n';
 import { isModalOpen } from '../../../app/modals';
 import { newestWins } from '../../../app/util';
+import { addMinutes, planHasStart, planItemTask, sameName, type PlanItem } from '../../../lib/plan';
 import { keySteps } from '../../../lib/songbook';
 import { openSong, songbookReady, songs } from '../../songbook/api';
 import { appEvents, type AppEvent } from '../store';
 import type { Duty, ProgramAnswer } from '../types';
 
 /** An item of the order of service (backend/program.js): a title or a song (in a key of its own), who, how long. */
-export type ProgramItem = {
-  id: string;
-  title?: string;
-  who?: string;
-  songId?: string;
-  songKey?: string;
-  minutes?: number | null;
-  note?: string;
-};
+export type ProgramItem = PlanItem;
 export type { Duty };
+export { addMinutes, sameName };
 
 export const PLAN_ENTRY_MODAL = 'plan-entry-modal';
 
@@ -67,15 +61,9 @@ export async function refreshProgram(): Promise<void> {
 }
 
 // --- Times and titles ---
-export function addMinutes(hhmm: string, minutes: number) {
-  const [h, m] = hhmm.split(':').map(Number);
-  const total = (((h * 60 + m + minutes) % 1440) + 1440) % 1440;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-}
-
 /** The start time of every entry (from the event's start and the durations before it); '' without a start time. */
 export function programTimes(items: Array<{ minutes?: number | null }>, start: string | undefined) {
-  if (!/^\d{1,2}:\d{2}$/.test(start || '')) return items.map(() => '');
+  if (!planHasStart(start)) return items.map(() => '');
   let offset = 0;
   return items.map(item => {
     const time = addMinutes(start!, offset);
@@ -90,11 +78,9 @@ export const programItemTitle = (item: Partial<ProgramItem>) =>
   item.title || programSong(item as ProgramItem)?.title || (item.songId ? t('program_song_missing', 'Song (no longer in the songbook)') : '');
 export const programMinutes = (minutes: number) => t('program_minutes', '{minutes} min', { minutes });
 
-export const sameName = (a: unknown, b: unknown) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 export const roleOf = (duty: Duty) => (duty.roleName || t('duty_task_fallback', 'Task')).trim();
 /** The roster task of an item: the one named under "who", else the one with the item's title. */
-export const itemTask = (item: ProgramItem, roles: string[]) =>
-  roles.find(role => sameName(role, item.who)) || roles.find(role => sameName(role, programItemTitle(item))) || null;
+export const itemTask = (item: ProgramItem, roles: string[]) => planItemTask(item, roles, programItemTitle);
 
 // "2 of 3 filled": confirmed people and assigned groups count as filled
 export const filledDuties = (duties: Duty[]) => duties.filter(d => d.status === 'confirmed' || (d.status === 'assigned' && (d.assignedGroup || d.assignedGroupName))).length;

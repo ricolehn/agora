@@ -1,145 +1,159 @@
-// One entry of the plan: what (a task, or a song found while typing), who (people and groups picked right in the
-// dialog) and when (during the event, or a place in the order of service). Everyone chosen is asked when saving; an
-// existing entry also shows its people with "remove".
+// One entry of the plan as one card, as in the Android app: what it is on top (a task with suggested names, or a song
+// from the songbook), then rows that show their answer and unfold in place, one at a time: who (people get a request,
+// groups are assigned), when (during the event, or a gap in the order of service with its duration), the key (a song
+// in the order) and a note. A new entry is saved with "Add", its people asked with it; an existing one asks and
+// removes people right away and keeps what is set under "When", "Key" and "Note" until "Save".
 import { createMemo, createSignal } from 'solid-js';
 import { apiJson, errorMessage } from '../../../app/api';
 import { groupList } from '../../../app/groups';
 import { t } from '../../../app/i18n';
 import { closeModal, openModal } from '../../../app/modals';
-import { confirmAction, showToast } from '../../../app/toast';
-import { normalizeSearch } from '../../../lib/songbook';
-import { songbookReady, songs } from '../../songbook/api';
-import { appEvents, hasDutyAssignee, loadEventsData, type AppEvent } from '../store';
+import { showToast } from '../../../app/toast';
 import {
-  PLAN_ENTRY_MODAL, addMinutes, itemTask, programItemTitle, programItems, programTimes, sameName, setProgramItems, type Duty, type ProgramItem
-} from './program';
+  PLAN_KEYS, PLAN_KEY_MAX, PLAN_SONG_MINUTES, PLAN_TASK_MINUTES, planClash, planCommit, planHasAssignee, planLinkedItem, planSlot, planWhoName, sameName
+} from '../../../lib/plan';
+import { songbookReady, songs } from '../../songbook/api';
+import { appEvents, loadEventsData, type AppEvent } from '../store';
+import { PLAN_ENTRY_MODAL, itemTask, programItemTitle, programItems, setProgramItems, type Duty, type ProgramItem } from './program';
 import type { Candidate, ProgramAnswer } from '../types';
 import type { Group } from '../../../app/types';
 
-export const PLAN_DURATIONS = [2, 5, 10, 15, 30];
+/** The rows of the card that unfold. */
+export type CardRow = 'who' | 'when' | 'key' | 'note';
+/** What the footer asks before it acts: delete the entry, or take someone off it. */
+export type PlanConfirm = { kind: 'delete' } | { kind: 'remove'; duty: Duty };
+/** A person or group picked in the card: people get a request, groups are assigned straight away. */
+export interface PlanPick {
+  userId?: string;
+  groupId?: string;
+  name: string;
+}
 
-type AssigneeData = { targetUserId?: string; targetGroupId?: string; sendEmail?: boolean };
-export type Assignee = { data: AssigneeData; label: string };
-interface PlanEntry {
-  /** The event as the dialog was opened with it (the list's fresher copy wins). */
-  event: AppEvent;
-  mode: 'new' | 'edit';
-  /** The name of an existing entry (the dialog's title). */
-  heading: string;
-  role: string | null;
-  itemId: string | null;
-  songId: string;
-  assignees: Assignee[];
+/** The place at the end of the order (whatever its length). */
+const END = Number.MAX_SAFE_INTEGER;
+
+/** How an existing entry opened: "Save" shows once "When", "Key" or "Note" differ from it. */
+interface Draft {
   inProgram: boolean;
-  place: number;
-  customMinutes: boolean;
-  /** The typed text was taken as a task: no more song suggestions for it. */
-  taskText: string;
+  position: number;
+  minutes: number;
+  key: string;
+  note: string;
+}
+interface PlanEntry {
+  /** The event as the card was opened with it (the list's fresher copy wins). */
+  event: AppEvent;
+  editing: boolean;
+  /** The item of the order an existing entry is (also the one its task stands for). */
+  itemId: string | null;
+  initial: Draft;
 }
 
 const [entry, setEntry] = createSignal<PlanEntry | null>(null);
-// The fields' texts
+// The task of an existing entry (an item without one gets its title as its task when someone is asked for it)
+const [role, setRole] = createSignal<string | null>(null);
+// What a new entry is: a task with its name, or a song of the songbook (found with its search)
+const [kind, setKindValue] = createSignal<'task' | 'song'>('task');
 const [name, setName] = createSignal('');
-const [minutes, setMinutes] = createSignal('');
+const [songId, setSongId] = createSignal('');
+const [songQuery, setSongQuery] = createSignal('');
+// When: a new task runs during the event and a song goes to the end of the order, until "When" is set by hand
+const [inProgram, setInProgramValue] = createSignal(false);
+const [position, setPositionValue] = createSignal(END);
+const [minutes, setMinutesValue] = createSignal<number | null>(PLAN_TASK_MINUTES);
+const [whenTouched, setWhenTouched] = createSignal(false);
 const [songKey, setSongKey] = createSignal('');
+// A key typed (not one of the chips): it stays while it is typed, also where it starts like a chip (F on the way to F#)
+const [keyText, setKeyText] = createSignal('');
 const [note, setNote] = createSignal('');
-const [whoSearch, setWhoSearch] = createSignal('');
-const [pickerOpen, setPickerOpen] = createSignal(false);
-const [saving, setSaving] = createSignal(false);
-export { entry, name, setName, minutes, setMinutes, songKey, setSongKey, note, setNote, whoSearch, setWhoSearch, pickerOpen, saving };
+// The row that is unfolded, the people picked in "Who" and their search, the question in the footer
+const [openRow, setOpenRow] = createSignal<CardRow | null>(null);
+const [pickQuery, setPickQuery] = createSignal('');
+const [askOpen, setAskOpen] = createSignal(false);
+const [picks, setPicks] = createSignal<PlanPick[]>([]);
+const [confirm, setConfirm] = createSignal<PlanConfirm | null>(null);
+const [busy, setBusy] = createSignal(false);
+export { entry, role, kind, name, setName, songId, songQuery, setSongQuery, inProgram, songKey, keyText, note, setNote, openRow, pickQuery, setPickQuery };
+export { askOpen, picks, confirm, setConfirm, busy };
 
-const patch = (fields: Partial<PlanEntry>) => setEntry(current => current && { ...current, ...fields });
-
+// --- What the card shows ---
 export const entryEvent = () => {
   const current = entry();
   return current ? appEvents().find(ev => ev.id === current.event.id) ?? current.event : null;
 };
-const entryItems = () => programItems(entryEvent()?.id);
-const planRoles = (ev: AppEvent) => [...new Set<string>((ev.duties || []).map((d: Duty) => (d.roleName || '').trim()).filter(Boolean))];
-/** The people of the edited entry's task. */
-export const planDuties = (): Duty[] => {
-  const current = entry();
-  return (entryEvent()?.duties || []).filter((d: Duty) => current?.role && sameName(d.roleName, current.role) && hasDutyAssignee(d));
+export const entryItems = () => programItems(entryEvent()?.id);
+const planRoles = (ev: AppEvent | null) => [...new Set<string>((ev?.duties || []).map((d: Duty) => (d.roleName || '').trim()).filter(Boolean))];
+export const entryRoles = createMemo(() => planRoles(entryEvent()));
+export const editing = () => !!entry()?.editing;
+export const entryItem = () => {
+  const id = entry()?.itemId;
+  return id ? entryItems().find(item => item.id === id) ?? null : null;
 };
-const assigneeKey = (data: AssigneeData) => (data.targetGroupId ? `g:${data.targetGroupId}` : `u:${data.targetUserId}`);
-
-export function openPlanEntry(ev: AppEvent, request: { mode: 'new' } | { mode: 'edit'; itemId?: string; role?: string }) {
-  if (!ev?.canEdit) return;
-  const items = programItems(ev.id);
-  const role = request.mode === 'edit' ? request.role : undefined;
-  const itemId = request.mode === 'edit' ? request.itemId : undefined;
-  const item = itemId ? items.find(i => i.id === itemId) : role ? items.find(i => itemTask(i, [role])) : null;
-  const index = item ? items.indexOf(item) : -1;
-  setEntry({
-    event: ev, mode: request.mode, heading: request.mode === 'edit' ? role || (item ? programItemTitle(item) : '') : '',
-    role: role || (item ? itemTask(item, planRoles(ev)) : null), itemId: item?.id || null, songId: item?.songId || '', assignees: [],
-    inProgram: !!item, place: index > -1 ? index : items.length,
-    // Without minutes an entry only sets the order; a duration gives it a time
-    customMinutes: !!item?.minutes && !PLAN_DURATIONS.includes(item.minutes), taskText: ''
-  });
-  setName('');
-  setMinutes(item?.minutes ? String(item.minutes) : '');
-  setSongKey(item?.songKey || '');
-  setNote(item?.note || '');
-  setWhoSearch('');
-  setPickerOpen(false);
-  // The songs to choose from while typing
-  void songbookReady();
-  void loadEventCandidates();
-  openModal(PLAN_ENTRY_MODAL);
-}
-
-/** The name the entry gets: the edited one's, else the chosen song or the typed task. */
-export function planEntryName() {
-  const current = entry();
-  if (!current) return '';
-  if (current.mode === 'edit') return current.role || programItemTitle(entryItems().find(i => i.id === current.itemId) || {});
-  return (current.songId && songs().find(s => s.id === current.songId)?.title) || name().trim();
-}
-
-// --- What: a chosen song takes the place of the name field (a new entry can take it back with "x") ---
-export const chosenSong = () => {
-  const id = entry()?.songId;
-  return id ? songs().find(s => s.id === id) || null : null;
+export const isSong = () => (editing() ? !!entryItem()?.songId : kind() === 'song');
+/** The song a new entry is. */
+export const chosenSong = () => (!editing() && kind() === 'song' ? songs().find(song => song.id === songId()) ?? null : null);
+/** The entry's name: the existing one's task or title, the chosen song's title or the name typed. */
+export const entryName = () => {
+  if (!editing()) return chosenSong()?.title ?? name().trim();
+  const item = entryItem();
+  return role() ?? (item ? programItemTitle(item) : '');
 };
-
-/** While typing: the matching songs of the songbook (and the typed text as a task of its own). */
-export const songSuggestions = createMemo(() => {
-  const current = entry();
-  const text = name().trim();
-  const query = normalizeSearch(text);
-  if (!current || !query || current.songId || text === current.taskText) return [];
-  return songs().filter(s => normalizeSearch(`${s.title} ${s.artist || ''}`).includes(query)).slice(0, 4);
+/** What adding a new entry does where the plan has its name already. */
+export const clash = createMemo(() => (editing() ? 'none' : planClash(entryItems(), entryRoles(), programItemTitle, entryName(), inProgram())));
+/** The entry at its place in the order: its own item (or the one a new entry stands for) leaves its place for it. */
+export const slot = createMemo(() => {
+  const items = entryItems();
+  const moving = entryItem() ?? (editing() ? null : planLinkedItem(items, entryRoles(), programItemTitle, entryName()));
+  return planSlot(items, items.map(programItemTitle), moving ? items.indexOf(moving) : -1, entryEvent()?.startTime, position(), minutes() ?? 0);
 });
+/** The song's own key, as the songbook has it. */
+export const originalKey = () => ((editing() ? songs().find(song => song.id === entryItem()?.songId) : chosenSong())?.key || '');
+/** The key the band plays: the one set, else the song's own. */
+export const shownKey = () => songKey().trim() || originalKey();
+export const showKey = () => isSong() && inProgram() && (editing() || !!chosenSong());
+export const showNote = () => inProgram();
+/** The row that is unfolded (none of "Key" and "Note" while they are not there). */
+export const shownRow = () => {
+  const row = openRow();
+  return row && (row !== 'key' || showKey()) && (row !== 'note' || showNote()) ? row : null;
+};
+/** Something under "When", "Key" or "Note" of an existing entry differs from how it opened. */
+export const dirty = () => {
+  const current = entry();
+  if (!current?.editing) return false;
+  const start = current.initial;
+  if (inProgram() !== start.inProgram) return true;
+  const now = slot();
+  return inProgram() && (now.place !== start.position || now.minutes !== start.minutes || shownKey() !== (start.key || originalKey()) || note().trim() !== start.note);
+};
+/** The task the entry's people are on: an existing entry's own, or the task a new name joins. */
+const taskName = () => (editing() ? role() : entryRoles().find(r => sameName(r, entryName())) ?? null);
+export const entryPeople = createMemo((): Duty[] => {
+  const task = taskName();
+  return task ? (entryEvent()?.duties || []).filter((d: Duty) => sameName(d.roleName, task) && planHasAssignee(d)) : [];
+});
+/** What the order says under "who" of an existing item that is no task of the roster (only text). */
+export const textWho = () => {
+  const who = entryItem()?.who?.trim();
+  return editing() && !role() && who && !sameName(who, entryName()) ? who : null;
+};
+export const pickedPersons = () => picks().filter(pick => !pick.groupId).length;
+export const pickedGroups = () => picks().filter(pick => pick.groupId);
 
-export function choosePlanSong(songId: string) {
-  const song = songs().find(s => s.id === songId);
-  if (song && !songKey()) setSongKey(song.key || '');
-  setName('');
-  // Songs are sung at a moment of the event: they go into the order right away
-  patch({ songId, inProgram: true });
-}
-
-export function clearPlanSong() {
-  patch({ songId: '' });
-  setSongKey('');
-}
-
-export function keepPlanTask() {
-  patch({ taskText: name().trim() });
-}
-
-// --- Who: people and groups in one list; people get a request, groups are set ---
+// --- The songs, the people and the usual tasks to choose from (loaded with the first card) ---
+const [songsReady, setSongsReady] = createSignal(false);
 const [candidates, setCandidates] = createSignal<Candidate[] | null>(null);
 const [candidateGroups, setCandidateGroups] = createSignal<Pick<Group, 'id' | 'name'>[]>([]);
-const [candidatesLoading, setCandidatesLoading] = createSignal(false);
-export { candidatesLoading };
+const [defaultDuties, setDefaultDuties] = createSignal<string[]>([]);
+export { songsReady, candidates, defaultDuties };
+/** The groups to assign (the instance's own list until the server names them). */
+export const assignableGroups = () => (candidateGroups().length ? candidateGroups() : groupList().map(g => ({ id: g.id || g.name, name: g.name || g.id })));
 let candidatesRequest: Promise<void> | null = null;
+let settingsLoaded = false;
 
 function loadEventCandidates(): Promise<void> {
   if (candidates()) return Promise.resolve();
   candidatesRequest ??= (async () => {
-    setCandidatesLoading(true);
     try {
       // (Earlier servers answered with the list of people alone)
       const data = await apiJson<Candidate[] | { candidates?: Candidate[]; groups?: Pick<Group, 'id' | 'name'>[] }>('/events/candidates');
@@ -147,225 +161,271 @@ function loadEventCandidates(): Promise<void> {
       setCandidateGroups(Array.isArray(data) ? [] : data.groups || []);
     } catch (err) {
       console.warn('Failed to fetch event candidates:', err);
+      setCandidates([]);
     } finally {
-      setCandidatesLoading(false);
       candidatesRequest = null;
     }
   })();
   return candidatesRequest;
 }
 
-export interface WhoOption {
-  key: string;
-  data: AssigneeData;
-  label: string;
-  sub: string;
-  group: boolean;
-  /** Already on this entry (asked or assigned, not declined). */
-  done: boolean;
-  chosen: boolean;
-}
-
-/** The people and groups matching the search. */
-export const whoOptions = createMemo((): WhoOption[] => {
-  const current = entry();
-  if (!current) return [];
-  const term = normalizeSearch(whoSearch().trim());
-  const matches = (...texts: string[]) => !term || texts.some(text => normalizeSearch(text || '').includes(term));
-  const taken = new Set(
-    (current.mode === 'edit' ? planDuties() : [])
-      .filter(d => d.status !== 'declined')
-      .map(d => (d.status === 'assigned' && d.assignedGroup ? `g:${d.assignedGroup}` : `u:${d.requestedUser || d.assignedUser}`))
+/** The server's usual tasks (in the instance's language): the first names a new entry suggests. */
+function loadDefaultDuties() {
+  if (settingsLoaded) return;
+  settingsLoaded = true;
+  apiJson<{ defaultDuties?: string[] }>('/events/settings').then(
+    data => setDefaultDuties(Array.isArray(data?.defaultDuties) ? data.defaultDuties.filter(name => typeof name === 'string') : []),
+    () => (settingsLoaded = false)
   );
-  const chosen = new Set(current.assignees.map(a => assigneeKey(a.data)));
-  const people = (candidates() || []).map(c => {
-    const label: string = c.name || c.email || t('events_member_fallback', 'Member');
-    return { key: `u:${c.id}`, data: { targetUserId: c.id, sendEmail: true }, label, search: [label, term ? c.email || '' : ''], sub: t('plan_who_person', 'Gets a request'), group: false };
-  });
-  const groups = (candidateGroups().length ? candidateGroups() : groupList()).map(g => {
-    const label: string = g.name || g.id;
-    return { key: `g:${g.id || g.name}`, data: { targetGroupId: g.id || g.name }, label, search: [label], sub: t('plan_who_group', 'Group · assigned directly'), group: true };
-  });
-  return [...people, ...groups]
-    .filter(o => matches(...o.search))
-    .map(({ search: _search, ...o }) => ({ ...o, done: taken.has(o.key), chosen: taken.has(o.key) || chosen.has(o.key) }));
-});
+}
 
-/** Opens the list of people and groups right in the dialog (no second pop-up). */
-export function pickPlanPerson() {
-  setPickerOpen(true);
+export function openPlanEntry(ev: AppEvent, request: { mode: 'new' } | { mode: 'edit'; itemId?: string; role?: string }) {
+  if (!ev?.canEdit) return;
+  const items = programItems(ev.id);
+  const isEdit = request.mode === 'edit';
+  const targetRole = isEdit ? request.role || null : null;
+  const item = !isEdit ? null : (request.itemId ? items.find(i => i.id === request.itemId) : targetRole ? items.find(i => itemTask(i, [targetRole])) : null) || null;
+  const index = item ? items.indexOf(item) : -1;
+  // A new task starts with a duration for when it goes into the order; an existing item keeps its own
+  const startMinutes = item ? item.minutes ?? null : PLAN_TASK_MINUTES;
+  setEntry({
+    event: ev, editing: isEdit, itemId: item?.id || null,
+    initial: { inProgram: !!item, position: index > -1 ? index : END, minutes: startMinutes ?? 0, key: (item?.songKey || '').trim(), note: (item?.note || '').trim() }
+  });
+  setRole(targetRole || (item ? itemTask(item, planRoles(ev)) : null));
+  setKindValue(item?.songId ? 'song' : 'task');
+  setName('');
+  setSongId('');
+  setSongQuery('');
+  setInProgramValue(!!item);
+  setPositionValue(index > -1 ? index : END);
+  setMinutesValue(startMinutes);
+  setWhenTouched(false);
+  setSongKey(item?.songKey || '');
+  setKeyText(ownKey(item?.songKey || ''));
+  setNote(item?.note || '');
+  setOpenRow(null);
+  setPickQuery('');
+  setAskOpen(false);
+  setPicks([]);
+  setConfirm(null);
+  setBusy(false);
+  void songbookReady().then(() => setSongsReady(true));
   void loadEventCandidates();
+  loadDefaultDuties();
+  openModal(PLAN_ENTRY_MODAL);
 }
 
-export function togglePlanWho(option: WhoOption) {
-  const current = entry();
-  if (!current) return;
-  const exists = current.assignees.some(a => assigneeKey(a.data) === option.key);
-  patch({ assignees: exists ? current.assignees.filter(a => assigneeKey(a.data) !== option.key) : [...current.assignees, { data: option.data, label: option.label }] });
+// --- What the card's parts change ---
+/** A row unfolds (the one open folds), or folds again; picks not yet sent for an existing entry go with it. */
+export function toggleRow(row: CardRow) {
+  setOpenRow(shownRow() === row ? null : row);
+  setAskOpen(false);
+  setConfirm(null);
+  setPickQuery('');
+  if (editing()) setPicks([]);
 }
 
-export function clearPlanPerson(index: number) {
-  const current = entry();
-  if (current) patch({ assignees: current.assignees.filter((_, i) => i !== index) });
+/** Task or song: a new song goes to the end of the order (a task runs during the event) until "When" is set by hand. */
+export function setKind(next: 'task' | 'song') {
+  if (kind() === next) return;
+  setKindValue(next);
+  if (whenTouched()) return;
+  setInProgramValue(next === 'song');
+  setPositionValue(END);
+  setMinutesValue(next === 'song' ? PLAN_SONG_MINUTES : PLAN_TASK_MINUTES);
 }
 
-export async function removePlanPerson(dutyId: string) {
-  const ev = entryEvent();
-  const duty = ev?.duties?.find((d: Duty) => d.id === dutyId);
-  if (!ev || !duty || !confirmAction(t('duty_remove_entry_confirm', 'Really remove this entry?'))) return;
-  try {
-    await apiJson(`/events/duties/${dutyId}`, 'DELETE', undefined, t('duty_remove_error', 'Failed to remove'));
-    // The task stays (empty) when its last person goes
-    if ((ev.duties || []).filter((d: Duty) => sameName(d.roleName, duty.roleName)).length === 1) await apiJson(`/events/${ev.id}/duties`, 'POST', { roleName: duty.roleName });
-    // Fresh data in the list behind the dialog; the dialog stays open
-    await loadEventsData();
-  } catch (err) {
-    showToast(errorMessage(err), 'error');
-  }
+export function chooseSong(id: string, key: string) {
+  setSongId(id);
+  setSongKey(key);
+  setKeyText(ownKey(key));
+  setSongQuery('');
+}
+export const clearSong = () => setSongId('');
+
+export function setInProgram(value: boolean) {
+  setInProgramValue(value);
+  setWhenTouched(true);
+}
+export function setPosition(value: number) {
+  setPositionValue(value);
+  setWhenTouched(true);
+}
+/** Minutes of the entry (null and 0: without a duration, it only sets the order). */
+export function setMinutes(value: number | null) {
+  setMinutesValue(value && value > 0 ? value : null);
+  setWhenTouched(true);
+}
+/** The key typed in the field ('' for a chip's key). */
+const ownKey = (key: string) => (PLAN_KEYS.includes(key.trim()) ? '' : key.trim());
+/** A chip's key: the field empties. */
+export function pickKey(key: string) {
+  setSongKey(key);
+  setKeyText('');
+}
+/** Any other key, typed (blank: the song's own). */
+export function typeKey(text: string) {
+  const typed = text.slice(0, PLAN_KEY_MAX);
+  setKeyText(typed);
+  setSongKey(typed.trim());
 }
 
-/** The button says what happens: "Add", "Add & ask Clara", "Save & ask 3 people". */
-export function saveLabel() {
-  const current = entry();
-  if (!current) return '';
-  const asked = current.assignees;
-  const who = asked.length > 1
-    ? t('plan_ask_count', '{count} people', { count: asked.length })
-    : asked[0]?.data.targetGroupId ? asked[0].label : String(asked[0]?.label || '').split(/\s+/)[0];
-  if (current.mode === 'edit') return asked.length ? t('plan_save_ask', 'Save & ask {who}', { who }) : t('btn_save', 'Save');
-  return asked.length ? t('plan_add_ask', 'Add & ask {who}', { who }) : t('plan_add', 'Add');
+const samePick = (a: PlanPick, b: PlanPick) => (!!a.userId && a.userId === b.userId) || (!!a.groupId && a.groupId === b.groupId);
+export function togglePick(pick: PlanPick) {
+  setPicks(list => (list.some(p => samePick(p, pick)) ? list.filter(p => !samePick(p, pick)) : [...list, pick]));
 }
 
-// --- When: during the whole event, or at a place in the order of service ---
-export const setPlanWhen = (inProgram: boolean) => patch({ inProgram });
-export const setPlanPlace = (place: number) => patch({ place });
-
-/** A duration pill: again on the chosen one takes it back (the entry then only sets the order); "Other" types it. */
-export function setPlanMinutes(value: number | 'other') {
-  patch({ customMinutes: value === 'other' });
-  if (value !== 'other') setMinutes((parseInt(minutes(), 10) || 0) === value ? '' : String(value));
+/** "Ask more" of an existing entry: the search for people opens (nobody picked yet). */
+export function openAsk() {
+  setAskOpen(true);
+  setPicks([]);
+  setPickQuery('');
 }
 
-/** The order with this entry as a highlighted slot between the others, and the times that follow from the durations
- *  (only when the event has a start time). */
-export const planOrder = createMemo(() => {
-  const current = entry();
-  const ev = entryEvent();
-  if (!current || !ev) return null;
-  const others = entryItems().filter(i => i.id !== current.itemId);
-  const place = Math.min(Math.max(0, current.place), others.length);
-  const mins = Math.max(0, parseInt(minutes(), 10) || 0);
-  const start = ev.startTime || '';
-  const list: Array<{ minutes?: number | null }> = [...others];
-  list.splice(place, 0, { minutes: mins });
-  const times = programTimes(list, start);
-  const timed = /^\d{1,2}:\d{2}$/.test(start);
-  return {
-    others,
-    place,
-    minutes: mins,
-    when: (i: number) => times[i] || `${i + 1}.`,
-    custom: current.customMinutes || (mins > 0 && !PLAN_DURATIONS.includes(mins)),
-    hint: !timed
-      ? ''
-      : mins
-        ? t('plan_starts_hint', 'Starts at {time}, until {end}', { time: times[place], end: addMinutes(times[place], mins) })
-        : t('plan_order_only', 'Without a duration it only sets the order.')
-  };
-});
+// --- Saving, asking, removing and deleting ---
+const dutiesPath = (ev: AppEvent) => `/events/${encodeURIComponent(ev.id)}/duties`;
 
-// --- Saving and deleting ---
-/** Asks everyone chosen for the task: an open place of it is filled first, then new places are added. */
-async function askPlanPeople(ev: AppEvent, roleName: string, assignees: Assignee[]) {
+/** What the server did, said in the toast: "2 requests sent · Band assigned". */
+function sentTexts(asked: PlanPick[]) {
+  const persons = asked.filter(pick => !pick.groupId).length;
+  const groups = asked.filter(pick => pick.groupId);
+  return [
+    persons === 1 ? t('plan_sent_one', 'Request sent') : persons > 1 ? t('plan_sent_many', '{count} requests sent', { count: persons }) : '',
+    groups.length === 1
+      ? t('plan_group_in', '{name} assigned', { name: groups[0].name })
+      : groups.length > 1 ? t('plan_groups_in', '{count} groups assigned', { count: groups.length }) : ''
+  ].filter(Boolean);
+}
+
+/** Asks everyone picked for the task (people get a request, groups are assigned): open places of it first, then new ones. */
+async function askPeople(ev: AppEvent, roleName: string, asked: PlanPick[]) {
   const open = (ev.duties || []).filter((d: Duty) => sameName(d.roleName, roleName) && d.status === 'open');
-  for (const a of assignees) {
-    const slot = open.shift();
-    await apiJson(
-      slot ? `/events/duties/${slot.id}/assign` : `/events/${encodeURIComponent(ev.id)}/duties`,
-      'POST',
-      slot ? { ...a.data, sendEmail: true } : { roleName, ...a.data, sendEmail: true },
-      t('duty_assign_error', 'Failed to assign')
-    );
+  for (const pick of asked) {
+    const place = open.shift();
+    const target = { ...(pick.groupId ? { targetGroupId: pick.groupId } : { targetUserId: pick.userId }), sendEmail: true };
+    await apiJson(place ? `/events/duties/${place.id}/assign` : dutiesPath(ev), 'POST', place ? target : { roleName, ...target }, t('duty_assign_error', 'Failed to assign'));
   }
 }
+
+/** A task without anyone yet (it stays on the roster as an open place). */
+const addEmptyTask = (ev: AppEvent, roleName: string) =>
+  apiJson(dutiesPath(ev), 'POST', { roleName }, t('duty_task_add_error', 'Failed to create the task'));
 
 async function saveProgram(ev: AppEvent, items: ProgramItem[]) {
   const data = await apiJson<ProgramAnswer<ProgramItem>>(`/events/${encodeURIComponent(ev.id)}/program`, 'PUT', { items }, t('program_save_failed', 'The order of service could not be saved'));
   setProgramItems(ev.id, data.items || items);
 }
 
-/** Saves the entry; false when the name is missing (the dialog puts the cursor there). */
-export async function savePlanEntry(): Promise<boolean> {
-  const current = entry();
-  const ev = entryEvent();
-  if (!current || !ev) return true;
-  const song = current.songId ? songs().find(s => s.id === current.songId) : null;
-  const items = entryItems();
-  const existingItem = current.itemId ? items.find(i => i.id === current.itemId) : null;
-  const entryName = planEntryName();
-  if (!entryName) {
-    showToast(t('plan_name_missing', 'Please enter a name.'), 'error');
-    return false;
-  }
-  const minutesValue = minutes();
-  const fields = {
-    minutes: minutesValue === '' ? null : Math.max(0, Math.min(600, parseInt(minutesValue, 10) || 0)),
-    note: note().trim(),
-    songKey: song || existingItem?.songId ? songKey().trim() : ''
-  };
-  setSaving(true);
+/** Runs one change of the card: the card waits meanwhile, an error shows as a toast. */
+async function run(work: () => Promise<void>) {
+  if (busy()) return;
+  setBusy(true);
   try {
-    const roles = planRoles(ev);
-    const roleName = current.role || roles.find(r => sameName(r, entryName)) || entryName;
-    const hasTask = roles.some(r => sameName(r, roleName));
-    const asking = current.assignees.length > 0;
-    // People are asked through the duty roster (requests, reminders, apps)
-    if (asking) await askPlanPeople(ev, roleName, current.assignees);
-    else if (!hasTask && (!current.inProgram || current.mode === 'edit')) {
-      // A task without a moment always stays on the roster (also when it leaves the order)
-      await apiJson(`/events/${encodeURIComponent(ev.id)}/duties`, 'POST', { roleName }, t('duty_task_add_error', 'Failed to create the task'));
-    }
-    let next = items.map(i => ({ ...i }));
-    const linked = existingItem || next.find(i => itemTask(i, [roleName]));
-    if (current.inProgram) {
-      // An item that gets its first people points to their task
-      const placed: ProgramItem = linked
-        ? { ...linked, ...fields, ...(asking && !itemTask(linked, roles) && !sameName(linked.who, roleName) ? { who: roleName } : {}) }
-        : { id: '', title: song ? '' : entryName, who: asking || hasTask || current.mode === 'edit' ? roleName : '', songId: song?.id || '', ...fields };
-      next = next.filter(i => i !== linked && i.id !== linked?.id);
-      next.splice(Math.min(current.place, next.length), 0, placed);
-    } else if (linked) {
-      next = next.filter(i => i.id !== linked.id);
-    }
-    if (JSON.stringify(next) !== JSON.stringify(items)) await saveProgram(ev, next);
-    closeModal(PLAN_ENTRY_MODAL, false, true);
-    showToast(current.assignees.some(a => a.data.targetUserId) ? t('duty_request_sent', 'Duty request sent!') : t('plan_saved', 'Saved'));
-    await loadEventsData();
+    await work();
   } catch (err) {
     showToast(errorMessage(err), 'error');
   } finally {
-    setSaving(false);
+    setBusy(false);
   }
-  return true;
 }
 
-export async function deletePlanEntry() {
-  const current = entry();
+/** An existing item without a task yet: its title becomes its task (and the item points to it). */
+async function giveTask(ev: AppEvent, item: ProgramItem, items: ProgramItem[], title: string) {
+  if (!sameName(item.who, title)) await saveProgram(ev, items.map(i => (i.id === item.id ? { ...i, who: title } : i)));
+  setRole(title);
+  return title;
+}
+
+/** An existing entry asks right away: open places of its task first, then new ones. */
+export function askNow() {
   const ev = entryEvent();
-  if (!current || !ev) return;
+  const asked = picks();
+  const task = role();
+  const item = entryItem();
   const items = entryItems();
-  const item = current.itemId ? items.find(i => i.id === current.itemId) : null;
-  const entryName = current.role || programItemTitle(item || {});
-  if (!confirmAction(t('plan_delete_confirm', 'Delete “{name}” with everyone asked for it?', { name: entryName }))) return;
-  try {
-    const duties = (ev.duties || []).filter((d: Duty) => current.role && sameName(d.roleName, current.role));
-    await Promise.all(duties.map((d: Duty) => apiJson(`/events/duties/${d.id}`, 'DELETE')));
-    const next = items.filter(i => i.id !== item?.id && !(current.role && itemTask(i, [current.role])));
-    if (next.length !== items.length) await saveProgram(ev, next);
-    closeModal(PLAN_ENTRY_MODAL, false, true);
-    showToast(t('plan_deleted', 'Entry deleted'), 'info');
+  const title = item ? programItemTitle(item).trim() : '';
+  if (!ev || !asked.length || !(task || item)) return;
+  void run(async () => {
+    const roleName = task || (await giveTask(ev, item!, items, title));
+    await askPeople(ev, roleName, asked);
     await loadEventsData();
-  } catch (err) {
-    showToast(errorMessage(err), 'error');
+    setPicks([]);
+    setPickQuery('');
+    setAskOpen(false);
+    showToast(sentTexts(asked).join(' · '));
+  });
+}
+
+/** Adds the new entry: its people are asked, its task and its place in the order are saved. */
+export function addEntry() {
+  const ev = entryEvent();
+  if (!ev) return;
+  if (kind() === 'song' && !chosenSong()) return showToast(t('plan_song_missing', 'Please choose a song.'), 'error');
+  const entryText = entryName();
+  if (!entryText) return showToast(t('plan_name_missing', 'Please enter a name.'), 'error');
+  const asked = picks();
+  const commit = planCommit({
+    items: entryItems(), roles: entryRoles(), title: programItemTitle, item: null, role: null, editing: false, entry: entryText,
+    songId: chosenSong()?.id || '', inProgram: inProgram(), position: slot().place, minutes: minutes(), songKey: songKey(), note: note(), asking: asked.length > 0
+  });
+  const head = clash() === 'joinsTask'
+    ? t('plan_added_to', 'Added to “{name}”', { name: commit.roleName })
+    : inProgram() ? t('plan_added_order', '“{name}” is in the order of service', { name: entryText }) : t('plan_added_during', '“{name}” is under “During the event”', { name: entryText });
+  void run(async () => {
+    // People are asked through the duty roster (requests, reminders, apps)
+    if (asked.length) await askPeople(ev, commit.roleName, asked);
+    if (commit.emptyTask) await addEmptyTask(ev, commit.roleName);
+    if (commit.program) await saveProgram(ev, commit.program);
+    closeModal(PLAN_ENTRY_MODAL, false, true);
+    showToast([head, ...sentTexts(asked)].join(' · '));
+    await loadEventsData();
+  });
+}
+
+/** Saves what "When", "Key" and "Note" of an existing entry say. */
+export function saveEdit() {
+  const ev = entryEvent();
+  if (!ev) return;
+  const commit = planCommit({
+    items: entryItems(), roles: entryRoles(), title: programItemTitle, item: entryItem(), role: role(), editing: true, entry: entryName(),
+    songId: '', inProgram: inProgram(), position: slot().place, minutes: minutes(), songKey: songKey(), note: note(), asking: false
+  });
+  void run(async () => {
+    // A task without a moment always stays on the roster (also when it leaves the order)
+    if (commit.emptyTask) await addEmptyTask(ev, commit.roleName);
+    if (commit.program) await saveProgram(ev, commit.program);
+    closeModal(PLAN_ENTRY_MODAL, false, true);
+    showToast(t('plan_saved', 'Saved'));
+    await loadEventsData();
+  });
+}
+
+/** Does what the footer asked: deletes the entry with everyone asked for it, or takes one person off it. */
+export function confirmed() {
+  const action = confirm();
+  const ev = entryEvent();
+  if (!action || !ev) return;
+  if (action.kind === 'delete') {
+    const task = role();
+    const item = entryItem();
+    const items = entryItems();
+    return void run(async () => {
+      await Promise.all((ev.duties || []).filter((d: Duty) => task && sameName(d.roleName, task)).map((d: Duty) => apiJson(`/events/duties/${d.id}`, 'DELETE')));
+      const next = items.filter(i => i.id !== item?.id && !(task && itemTask(i, [task])));
+      if (next.length !== items.length) await saveProgram(ev, next);
+      closeModal(PLAN_ENTRY_MODAL, false, true);
+      showToast(t('plan_deleted', 'Entry deleted'), 'info');
+      await loadEventsData();
+    });
   }
+  const duty = action.duty;
+  void run(async () => {
+    await apiJson(`/events/duties/${duty.id}`, 'DELETE', undefined, t('duty_remove_error', 'Failed to remove'));
+    // The task stays (empty) when its last person goes
+    if ((ev.duties || []).filter((d: Duty) => sameName(d.roleName, duty.roleName)).length === 1) await addEmptyTask(ev, duty.roleName || '');
+    await loadEventsData();
+    setConfirm(null);
+    showToast(t('plan_person_removed', '{name} removed', { name: planWhoName(duty) || t('details_person', 'Person') }));
+  });
 }

@@ -1,5 +1,5 @@
-// The people of a plan entry: small pictures with first names (rows), a person with the state of the request (chips)
-// and the answer to an own request right in the row.
+// The people of a plan entry: small pictures with first names (rows), the group sign (also on the entry's card) and
+// the answer to an own request right in the row.
 import { For, Show } from 'solid-js';
 import { t } from '../../../app/i18n';
 import { isCurrentUser } from '../../../app/session';
@@ -27,22 +27,6 @@ export function GroupBadge(props: { class?: string; size?: number }) {
   return (
     <span class={['inline-flex shrink-0 items-center justify-center rounded-full bg-[rgba(99,102,241,0.12)] text-[#6366f1]', props.class ?? 'size-5']}>
       <Icon name="users" size={props.size ?? 11} strokeWidth={2.5} />
-    </span>
-  );
-}
-
-/** A person with the state of their request ("requested" / "declined"): the chips of the entry dialog. */
-export function PlanPerson(props: { duty: Duty }) {
-  const person = () => dutyPerson(props.duty);
-  return (
-    <span class="inline-flex min-w-0 items-center gap-1.5">
-      <Show when={!person().group} fallback={<GroupBadge />}>
-        <Avatar uid={person().uid} name={person().name} size={20} initialsClass="text-56" />
-      </Show>
-      <span class={['truncate', { 'text-text-secondary line-through': props.duty.status === 'declined' }]}>{person().name}</span>
-      <Show when={person().state}>
-        <em class={['text-75 font-bold not-italic', props.duty.status === 'declined' ? 'text-danger' : 'text-[#d97706]']}>{person().state}</em>
-      </Show>
     </span>
   );
 }
@@ -105,17 +89,5 @@ export function PlanAnswer(props: { duties: Duty[] }) {
         </span>
       )}
     </Show>
-  );
-}
-
-/** The people chosen in the entry dialog (not asked yet): picture or group symbol and the name. */
-export function ChosenPerson(props: { uid?: string; group?: boolean; label: string }) {
-  return (
-    <span class="inline-flex min-w-0 items-center gap-1.5">
-      <Show when={!props.group} fallback={<GroupBadge />}>
-        <Avatar uid={props.uid} name={props.label} size={20} initialsClass="text-56" />
-      </Show>
-      <span class="truncate">{props.label}</span>
-    </span>
   );
 }

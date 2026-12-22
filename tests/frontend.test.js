@@ -604,3 +604,199 @@ describe('donations and expenses (web/src/lib/collections.ts)', () => {
     assert.match(read('src/app/data.ts'), /export const mutateCollection = createMutateCollection\(/);
   });
 });
+
+describe('the plan entry card (web/src/lib/plan.ts), as in the Android app', () => {
+  const load = () => lib('plan.ts');
+  const END = Number.MAX_SAFE_INTEGER;
+  // An afternoon from 15:00: its roster and its order of service (the server sends every field of an item)
+  const duty = (id, roleName, fields = {}) => ({ id, roleName, status: 'open', ...fields });
+  const ADVENT = {
+    id: 'advent',
+    duties: [
+      duty('d1', 'Setup', { assignedUser: 'u-jonas', assignedUserName: 'Jonas Weber', status: 'confirmed' }),
+      duty('d2', 'Setup', { assignedUser: 'u-mia', assignedUserName: 'Mia Schneider', status: 'confirmed' }),
+      duty('d3', 'Punch stand', { assignedUser: 'u-lena', assignedUserName: 'Lena Hoffmann', status: 'confirmed' }),
+      duty('d4', 'Worship', { assignedGroup: 'g-band', assignedGroupName: 'Band', status: 'assigned' }),
+      duty('d5', 'Cake buffet', { assignedGroup: 'g-women', assignedGroupName: 'Women\'s circle', status: 'assigned' }),
+      duty('d6', 'Tech', { requestedUser: 'u-tim', requestedUserName: 'Tim Becker', status: 'requested' }),
+      duty('d7', 'Teardown')
+    ]
+  };
+  const BAND = {
+    id: 'band',
+    duties: [
+      duty('b1', 'Sound & light', { requestedUser: 'u-max', requestedUserName: 'Max Member', status: 'requested' }),
+      duty('b2', 'Key service', { assignedUser: 'u-jonas', assignedUserName: 'Jonas Weber', status: 'confirmed' })
+    ]
+  };
+  const item = (id, title, minutes, who, songId = '') => ({ id, title, minutes, who, note: '', songId, songKey: '' });
+  const items = [
+    item('p1', 'Arrival & punch', 30, 'Punch stand'),
+    item('p2', '', 5, 'Worship', 's1'),
+    item('p3', '', 5, 'Worship', 's2'),
+    item('p4', 'Nativity play of the children', 25, 'Children\'s church'),
+    item('p5', 'Coffee & cookies', 45, 'Cake buffet'),
+    item('p6', 'Devotion', 15, 'Daniel Krüger'),
+    item('p7', 'Gospel choir concert', 30, '')
+  ];
+  const SONGS = { s1: 'O come, all ye faithful', s2: 'Joy to the world', s3: 'Silent night' };
+  const title = (i) => i.title || SONGS[i.songId] || 'Song (no longer in the songbook)';
+  const titles = items.map(title);
+  const roles = [...new Set(ADVENT.duties.map((d) => d.roleName))];
+
+  test('the slot counts from the start of the event', async () => {
+    const { planSlot } = await load();
+    // Arrival 30, two songs of 5, the play 25, coffee 45, devotion 15, concert 30 from 15:00
+    const slot = planSlot(items, titles, -1, '15:00', 3, 10);
+    assert.deepEqual([slot.place, slot.start, slot.end, slot.finish, slot.after, slot.last, slot.moves], [3, '15:40', '15:50', '17:45', 'Joy to the world', false, 10]);
+    // A gap before every item and one after the last; the items after the entry move by its minutes
+    assert.equal(slot.lines.length, 15);
+    assert.deepEqual(slot.lines[0], { kind: 'gap', index: 0, selected: false, time: '15:00' });
+    assert.deepEqual(slot.lines[5], { kind: 'item', title: 'Joy to the world', time: '15:35', place: 3, shift: 0 });
+    assert.deepEqual(slot.lines[6], { kind: 'gap', index: 3, selected: true, time: '15:40' });
+    assert.deepEqual(slot.lines[7], { kind: 'item', title: 'Nativity play of the children', time: '15:50', place: 5, shift: 10 });
+    assert.deepEqual(slot.lines[13], { kind: 'item', title: 'Gospel choir concert', time: '17:15', place: 8, shift: 10 });
+    assert.deepEqual(slot.lines[14], { kind: 'gap', index: 7, selected: false, time: '17:35' });
+  });
+
+  test('the slot without a start time or a duration', async () => {
+    const { planSlot, planHasStart } = await load();
+    const end = planSlot(items, titles, -1, '', END, 10);
+    assert.deepEqual([end.place, end.last, end.start, end.finish, end.after], [7, true, null, null, 'Gospel choir concert']);
+    assert.deepEqual(end.lines[1], { kind: 'item', title: 'Arrival & punch', time: null, place: 1, shift: 0 });
+    // Without a duration nothing moves, the places after it count on
+    const free = planSlot(items, titles, -1, '15:00', 0, 0);
+    assert.equal(free.after, null);
+    assert.deepEqual(free.lines[1], { kind: 'item', title: 'Arrival & punch', time: '15:00', place: 2, shift: 0 });
+    // An item without minutes keeps its place number instead of a time
+    const untimed = planSlot([item('x', 'Prayer', null, '')], ['Prayer'], -1, '15:00', 0, 5);
+    assert.deepEqual(untimed.lines[1], { kind: 'item', title: 'Prayer', time: null, place: 2, shift: 0 });
+    assert.ok(planHasStart('9:30'));
+    assert.ok(!planHasStart('all day'));
+  });
+
+  test('an item that changes moves the others against now', async () => {
+    const { planSlot } = await load();
+    // The play (15:40, 25 minutes) shortened to 15: everything after it starts 10 minutes earlier
+    const shorter = planSlot(items, titles, 3, '15:00', 3, 15);
+    assert.deepEqual([shorter.start, shorter.end, shorter.finish, shorter.moves], ['15:40', '15:55', '17:25', -10]);
+    assert.deepEqual(shorter.lines[7], { kind: 'item', title: 'Coffee & cookies', time: '15:55', place: 5, shift: -10 });
+    // As it was: nothing moves
+    const same = planSlot(items, titles, 3, '15:00', 3, 25);
+    assert.equal(same.moves, 0);
+    assert.ok(same.lines.every((line) => line.kind === 'gap' || line.shift === 0));
+    // To the end: what it leaves moves up by its minutes, and nothing comes after it
+    const last = planSlot(items, titles, 3, '15:00', END, 25);
+    assert.deepEqual([last.last, last.moves, last.finish, last.after], [true, null, '17:35', 'Gospel choir concert']);
+    assert.deepEqual(last.lines.filter((line) => line.kind === 'item').map((line) => line.shift), [0, 0, 0, -25, -25, -25]);
+  });
+
+  test('the suggestions leave out what the plan has', async () => {
+    const { planSuggestions, planMatchingSuggestions } = await load();
+    // The server's usual tasks first, then the tasks of all events; Setup is in this plan already
+    assert.deepEqual(planSuggestions(['Welcome', 'setup'], [ADVENT, BAND], [...roles, ...titles]), ['Welcome', 'Sound & light', 'Key service']);
+    // The most used first, each once whatever its spelling
+    const event = (id, names) => ({ id, duties: names.map((name, i) => duty(`${id}${i}`, name)) });
+    assert.deepEqual(planSuggestions([], [event('a', ['Decoration', 'Photos', 'photos']), event('b', ['PHOTOS'])], []), ['Photos', 'Decoration']);
+    const pool = ['Welcome', 'Hosting', 'Offering'];
+    assert.deepEqual(planMatchingSuggestions(pool, ' '), pool);
+    assert.deepEqual(planMatchingSuggestions(pool, 'host'), ['Hosting']);
+    assert.deepEqual(planMatchingSuggestions(pool, 'welcome'), pool);
+  });
+
+  test('people who help often come first', async () => {
+    const { planRankPeople, planShortNames, planAndList, planWhoName, planFindPeople } = await load();
+    const people = [
+      { id: 'u-anna', name: 'Anna Bauer' }, { id: 'u-tim', name: 'Tim Becker' }, { id: 'u-jonas', name: 'Jonas Weber' },
+      { id: 'u-mia', name: 'Mia Schneider' }, { id: 'u-zoe', name: '', email: 'zoe@example.org' }
+    ];
+    // Jonas helps at both, Mia and Tim once
+    assert.deepEqual(planRankPeople(people, [ADVENT, BAND]).map((p) => p.id), ['u-jonas', 'u-mia', 'u-tim', 'u-anna', 'u-zoe']);
+    assert.deepEqual(planFindPeople(people, 'ZOE').map((p) => p.id), ['u-zoe']);
+    assert.deepEqual(planShortNames(['Jonas Weber', 'Mia Schneider', 'Jonas Kraft']), ['Jonas Weber', 'Mia', 'Jonas Kraft']);
+    const and = (a, b) => `${a} and ${b}`;
+    assert.equal(planAndList([], and), '');
+    assert.equal(planAndList(['Mia'], and), 'Mia');
+    assert.equal(planAndList(['Jonas', 'Mia', 'Band'], and), 'Jonas, Mia and Band');
+    assert.equal(planWhoName(ADVENT.duties[3]), 'Band');
+    assert.equal(planWhoName(ADVENT.duties[5]), 'Tim Becker');
+  });
+
+  test('a name the plan has says what adding it does', async () => {
+    const { planClash } = await load();
+    const clash = (name, inProgram) => planClash(items, roles, title, name, inProgram);
+    assert.equal(clash('setup', false), 'joinsTask');
+    assert.equal(clash('Setup', true), 'taskIntoOrder');
+    assert.equal(clash('Devotion', true), 'movesInOrder');
+    assert.equal(clash('Devotion', false), 'leavesOrder');
+    // Worship is the task of the songs, which stand in the order
+    assert.equal(clash('Worship', true), 'movesInOrder');
+    assert.equal(clash('Cloakroom', true), 'none');
+    assert.equal(clash('', false), 'none');
+  });
+
+  const commit = async (fields) => (await load()).planCommit({
+    items, roles, title, item: null, role: null, editing: false, songId: '', position: END, minutes: 10, songKey: '', note: '', ...fields
+  });
+  const added = (fields) => ({ id: '', title: '', who: '', songId: '', minutes: 10, note: '', songKey: '', ...fields });
+
+  test('saving a new entry', async () => {
+    // During the event: a task of its own, empty until someone is asked
+    const alone = await commit({ entry: 'Cloakroom', inProgram: false, asking: false });
+    assert.deepEqual([alone.roleName, alone.emptyTask, alone.program], ['Cloakroom', true, null]);
+    assert.equal((await commit({ entry: 'Cloakroom', inProgram: false, asking: true })).emptyTask, false);
+    // In the order with people: the item points to its task
+    const asked = await commit({ entry: 'Welcome', inProgram: true, asking: true, position: 3 });
+    assert.equal(asked.emptyTask, false);
+    assert.deepEqual(asked.program[3], added({ title: 'Welcome', who: 'Welcome' }));
+    assert.equal(asked.program.length, 8);
+    // In the order without anyone: an item only, no task
+    assert.equal((await commit({ entry: 'Welcome', inProgram: true, asking: false })).program.at(-1).who, '');
+    // A song: no title of its own, its key
+    const song = await commit({ entry: 'Silent night', inProgram: true, asking: false, minutes: 5, songId: 's3', songKey: 'A' });
+    assert.deepEqual(song.program.at(-1), added({ minutes: 5, songId: 's3', songKey: 'A' }));
+    // A task during the event goes into the order with everyone on it
+    const task = await commit({ entry: 'Setup', inProgram: true, asking: false, position: 0 });
+    assert.deepEqual([task.hasTask, task.emptyTask], [true, false]);
+    assert.deepEqual(task.program[0], added({ title: 'Setup', who: 'Setup' }));
+  });
+
+  test('a new entry moves the item it stands for', async () => {
+    // "Devotion" stands in the order: it moves to the start with the card's duration and keeps its who
+    const moved = (await commit({ entry: 'Devotion', inProgram: true, asking: false, position: 0, minutes: 20 })).program;
+    assert.equal(moved.length, 7);
+    assert.deepEqual(moved[0], { ...items[5], minutes: 20 });
+    // During the event it leaves the order and stays as a task
+    const out = await commit({ entry: 'Devotion', inProgram: false, asking: false });
+    assert.equal(out.emptyTask, true);
+    assert.deepEqual(out.program, items.filter((i) => i.id !== 'p6'));
+  });
+
+  const edit = (id, role, fields) => {
+    const own = items.find((i) => i.id === id) || null;
+    return commit({ item: own, role, editing: true, entry: role || own.title, asking: false, ...fields });
+  };
+
+  test('saving an existing entry', async () => {
+    // A longer play: its who (only text) stays, no empty task takes its place in its row
+    const longer = await edit('p4', null, { inProgram: true, position: 3, minutes: 15 });
+    assert.equal(longer.emptyTask, false);
+    assert.deepEqual(longer.program, items.map((i) => (i.id === 'p4' ? { ...i, minutes: 15 } : i)));
+    // The same for the devotion with its preacher (the web gave it an empty task before)
+    assert.equal((await edit('p6', null, { inProgram: true, position: 5, minutes: 20 })).emptyTask, false);
+    // An item without anyone becomes a task of its own, as before
+    assert.equal((await edit('p7', null, { inProgram: true, position: 6, minutes: 30 })).emptyTask, true);
+    // Out of the order: the item goes, the task stays
+    const out = await edit('p7', null, { inProgram: false, position: 6, minutes: 30 });
+    assert.deepEqual([out.emptyTask, out.program], [true, items.slice(0, -1)]);
+    // A task during the event moves into the order
+    const into = await edit(null, 'Teardown', { inProgram: true, minutes: 10 });
+    assert.equal(into.emptyTask, false);
+    assert.deepEqual(into.program.at(-1), added({ title: 'Teardown', who: 'Teardown' }));
+    // Another key for a song, a note
+    const song = (await edit('p3', 'Worship', { inProgram: true, position: 2, minutes: 5, songKey: ' A ', note: ' Second verse solo ' })).program[2];
+    assert.deepEqual(song, { ...items[2], songKey: 'A', note: 'Second verse solo' });
+    // Nothing changed: the order stays as it is
+    assert.equal((await edit('p1', 'Punch stand', { inProgram: true, position: 0, minutes: 30 })).program, null);
+  });
+});
