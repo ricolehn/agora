@@ -10,7 +10,7 @@ import { t } from '../../../app/i18n';
 import { closeModal, openModal } from '../../../app/modals';
 import { showToast } from '../../../app/toast';
 import {
-  PLAN_KEYS, PLAN_KEY_MAX, PLAN_SONG_MINUTES, PLAN_TASK_MINUTES, planClash, planCommit, planDelete, planEntryItem, planHasAssignee, planLinkedItem,
+  PLAN_KEYS, PLAN_KEY_MAX, PLAN_SONG_MINUTES, PLAN_TASK_MINUTES, planClash, planCommit, planDelete, planEntryItem, planHasAssignee, planKnown,
   planSlot, planWhoName, sameName
 } from '../../../lib/plan';
 import { songbookReady, songs } from '../../songbook/api';
@@ -78,11 +78,15 @@ export { entry, role, kind, name, setName, songId, songQuery, setSongQuery, inPr
 export { askOpen, picks, confirm, setConfirm, busy };
 
 // --- What the card shows ---
+// What closes the card changes the plan before the card is gone: until then it keeps to the plan it was sent from
+const [sentFrom, setSentFrom] = createSignal<{ events: AppEvent[]; items: ProgramItem[] } | null>(null);
+/** All events: whose tasks the card suggests, and who helps how often. */
+export const planEvents = () => sentFrom()?.events ?? appEvents();
 export const entryEvent = () => {
   const current = entry();
-  return current ? appEvents().find(ev => ev.id === current.event.id) ?? current.event : null;
+  return current ? planEvents().find(ev => ev.id === current.event.id) ?? current.event : null;
 };
-export const entryItems = () => programItems(entryEvent()?.id);
+export const entryItems = () => sentFrom()?.items ?? programItems(entryEvent()?.id);
 const planRoles = (ev: AppEvent | null) => [...new Set<string>((ev?.duties || []).map((d: Duty) => (d.roleName || '').trim()).filter(Boolean))];
 export const entryRoles = createMemo(() => planRoles(entryEvent()));
 export const editing = () => !!entry()?.editing;
@@ -93,19 +97,20 @@ export const entryItem = () => {
 export const isSong = () => (editing() ? !!entryItem()?.songId : kind() === 'song');
 /** The song a new entry is. */
 export const chosenSong = () => (!editing() && kind() === 'song' ? songs().find(song => song.id === songId()) ?? null : null);
-/** The entry's name: the existing one's task or title, the chosen song's title or the name typed. */
+/** The entry's name: the existing one's task or title, the chosen song's title ('' until one is chosen) or the name typed. */
 export const entryName = () => {
-  if (!editing()) return chosenSong()?.title ?? name().trim();
+  if (!editing()) return isSong() ? chosenSong()?.title ?? '' : name().trim();
   const item = entryItem();
   return role() ?? (item ? programItemTitle(item) : '');
 };
-/** What adding a new entry does where the plan has its name already. */
-export const clash = createMemo(() => (editing() ? 'none' : planClash(entryItems(), entryRoles(), programItemTitle, entryName(), inProgram())));
-/** The entry at its place in the order: its own item (or the one a new entry stands for) leaves its place for it. */
+/** What the plan has under the name of a new entry already, and what adding it does there. */
+export const known = createMemo(() => planKnown(entryItems(), entryRoles(), programItemTitle, editing() ? '' : entryName()));
+export const clash = createMemo(() => planClash(known(), inProgram()));
+/** The entry at its place in the order: its own item leaves its place for it. */
 export const slot = createMemo(() => {
   const items = entryItems();
-  const moving = entryItem() ?? (editing() ? null : planLinkedItem(items, entryRoles(), programItemTitle, entryName()));
-  return planSlot(items, items.map(programItemTitle), moving ? items.indexOf(moving) : -1, entryEvent()?.startTime, position(), minutes() ?? 0);
+  const own = entryItem();
+  return planSlot(items, items.map(programItemTitle), own ? items.indexOf(own) : -1, entryEvent()?.startTime, position(), minutes() ?? 0);
 });
 /** The song's own key, as the songbook has it. */
 export const originalKey = () => ((editing() ? songs().find(song => song.id === entryItem()?.songId) : chosenSong())?.key || '');
@@ -128,7 +133,7 @@ export const dirty = () => {
   return inProgram() && (now.place !== start.position || now.minutes !== start.minutes || shownKey() !== (start.key || originalKey()) || note().trim() !== start.note);
 };
 /** The task the entry's people are on: an existing entry's own, or the task a new name joins. */
-const taskName = () => (editing() ? role() : entryRoles().find(r => sameName(r, entryName())) ?? null);
+const taskName = () => (editing() ? role() : known().task);
 export const entryPeople = createMemo((): Duty[] => {
   const task = taskName();
   return task ? (entryEvent()?.duties || []).filter((d: Duty) => sameName(d.roleName, task) && planHasAssignee(d)) : [];
@@ -213,6 +218,7 @@ export function openPlanEntry(ev: AppEvent, request: { mode: 'new' } | { mode: '
   setPicks([]);
   setConfirm(null);
   setBusy(false);
+  setSentFrom(null);
   void songbookReady().then(() => setSongsReady(true));
   void loadEventCandidates();
   loadDefaultDuties();
@@ -320,16 +326,18 @@ async function saveProgram(ev: AppEvent, items: ProgramItem[]) {
   setProgramItems(ev.id, data.items || items);
 }
 
-/** Runs one change of the card: the card waits meanwhile, an error shows as a toast. */
-async function run(work: () => Promise<void>) {
+/** Runs one change of the card: the card waits meanwhile, an error shows as a toast. One that [closes] the card leaves it as it was sent. */
+async function run(work: () => Promise<void>, closes = false) {
   if (busy()) return;
   setBusy(true);
+  if (closes) setSentFrom({ events: appEvents(), items: entryItems() });
   try {
     await work();
+    if (!closes) setBusy(false);
   } catch (err) {
-    showToast(errorMessage(err), 'error');
-  } finally {
+    setSentFrom(null);
     setBusy(false);
+    showToast(errorMessage(err), 'error');
   }
 }
 
@@ -372,9 +380,11 @@ export function addEntry() {
     items: entryItems(), roles: entryRoles(), title: programItemTitle, item: null, role: null, editing: false, entry: entryText,
     songId: chosenSong()?.id || '', inProgram: inProgram(), position: slot().place, minutes: minutes(), songKey: songKey(), note: note(), asking: asked.length > 0
   });
-  const head = clash() === 'joinsTask'
+  const head = clash() === 'joinsTask' && asked.length
     ? t('plan_added_to', 'Added to “{name}”', { name: commit.roleName })
-    : inProgram() ? t('plan_added_order', '“{name}” is in the order of service', { name: entryText }) : t('plan_added_during', '“{name}” is under “During the event”', { name: entryText });
+    : inProgram() || known().places.length
+      ? t('plan_added_order', '“{name}” is in the order of service', { name: entryText })
+      : t('plan_added_during', '“{name}” is under “During the event”', { name: entryText });
   void run(async () => {
     // People are asked through the duty roster (requests, reminders, apps)
     if (asked.length) await askPeople(ev, commit.roleName, asked);
@@ -383,7 +393,7 @@ export function addEntry() {
     closeModal(PLAN_ENTRY_MODAL, false, true);
     showToast([head, ...sentTexts(asked)].join(' · '));
     await loadEventsData();
-  });
+  }, true);
 }
 
 /** Saves what "When", "Key" and "Note" of an existing entry say. */
@@ -401,7 +411,7 @@ export function saveEdit() {
     closeModal(PLAN_ENTRY_MODAL, false, true);
     showToast(t('plan_saved', 'Saved'));
     await loadEventsData();
-  });
+  }, true);
 }
 
 /** Does what the footer asked: deletes the entry (its people stay while another one needs them), or takes one person off it. */
@@ -419,7 +429,7 @@ export function confirmed() {
       closeModal(PLAN_ENTRY_MODAL, false, true);
       showToast(t('plan_deleted', 'Entry deleted'), 'info');
       await loadEventsData();
-    });
+    }, true);
   }
   const duty = action.duty;
   void run(async () => {

@@ -7,7 +7,7 @@ import { t } from '../../../app/i18n';
 import { isCurrentUser } from '../../../app/session';
 import {
   PLAN_DURATIONS, PLAN_KEYS, PLAN_KEY_MAX, PLAN_MINUTES_MAX, PLAN_NAME_MAX, PLAN_NOTE_MAX, planAndList, planCandidateName, planFindPeople,
-  planFirstName, planIsGroup, planMatchingSuggestions, planRankPeople, planShortNames, planSuggestions, planUserId, planWhoName,
+  planFirstName, planIsGroup, planMatchingSuggestions, planRankPeople, planShortNames, planSuggestions, planUserId, planWhoName, sameName,
   type PlanSlotLine
 } from '../../../lib/plan';
 import { normalizeSearch } from '../../../lib/songbook';
@@ -18,12 +18,11 @@ import { Textarea } from '../../../ui/form';
 import { Icon, type IconName } from '../../../ui/Icon';
 import { PillTabs } from '../../../ui/PillTabs';
 import { songs } from '../../songbook/api';
-import { appEvents } from '../store';
 import {
   askNow, askOpen, assignableGroups, busy, candidates, chooseSong, chosenSong, clash, clearSong, defaultDuties, editing, entryItems, entryName,
-  entryPeople, entryRoles, inProgram, isSong, keyText, name, note, openAsk, originalKey, pickKey, pickQuery, pickedGroups, pickedPersons,
-  picks, setConfirm, setInProgram, setKind, setMinutes, setName, setNote, setPickQuery, setPosition, setSongQuery, showKey, showNote, shownKey,
-  shownRow, slot, songQuery, songsReady, textWho, toggleRow, togglePick, typeKey, type CardRow, type PlanPick
+  entryPeople, entryRoles, inProgram, isSong, keyText, known, name, note, openAsk, originalKey, pickKey, pickQuery, pickedGroups, pickedPersons,
+  picks, planEvents, setConfirm, setInProgram, setKind, setMinutes, setName, setNote, setPickQuery, setPosition, setSongQuery, showKey, showNote,
+  shownKey, shownRow, slot, songQuery, songsReady, textWho, toggleRow, togglePick, typeKey, type CardRow, type PlanPick
 } from './entry';
 import { GroupBadge } from './PlanPeople';
 import { programItemTitle, type Duty } from './program';
@@ -146,12 +145,12 @@ export function WhatPart() {
           <Icon name="info" size={15} class="mt-0.5 shrink-0" />
           <span>
             {clash() === 'joinsTask'
-              ? t('plan_merge_during', '“{name}” already exists under “During the event” – whoever you add here joins it there.', { name: entryName() })
+              ? t('plan_merge_join', '“{name}” already exists – whoever you add here joins it there.', { name: entryName() })
               : clash() === 'taskIntoOrder'
                 ? t('plan_merge_into_order', '“{name}” already exists under “During the event” – adding it brings it, with everyone on it, to this place in the order.', { name: entryName() })
-                : clash() === 'movesInOrder'
-                  ? t('plan_merge_move', '“{name}” is already in the order of service – adding it moves it to this place.', { name: entryName() })
-                  : t('plan_merge_out', '“{name}” is already in the order of service – adding it takes it out of the order and makes it a task for the whole event.', { name: entryName() })}
+                : entryPeople().length
+                  ? t('plan_merge_again_all', '“{name}” is already in the order of service – adding it puts it there once more, with everyone on it.', { name: entryName() })
+                  : t('plan_merge_again', '“{name}” is already in the order of service – adding it puts it there once more.', { name: entryName() })}
           </span>
         </p>
       </Show>
@@ -161,7 +160,7 @@ export function WhatPart() {
 
 /** The big name of a new task, underlined in the brand colour, and the names it suggests. */
 function TaskName() {
-  const pool = createMemo(() => planSuggestions(defaultDuties(), appEvents(), [...entryRoles(), ...entryItems().map(programItemTitle)]));
+  const pool = createMemo(() => planSuggestions(defaultDuties(), planEvents(), [...entryRoles(), ...entryItems().map(programItemTitle)]));
   const suggestions = () => planMatchingSuggestions(pool(), name());
   return (
     <>
@@ -300,7 +299,7 @@ function CardSection(props: {
           <span class={CAPS}>{props.label}</span>
           <span class={['line-clamp-2 text-[15px] leading-5 font-semibold tabular-nums', props.muted ? 'text-text-secondary' : 'text-text', { italic: !!props.italic }]}>{props.value}</span>
           <Show when={props.sub}>
-            <span class="line-clamp-2 text-[12.5px] leading-[17px] text-text-secondary">{props.sub}</span>
+            <span class="line-clamp-3 text-[12.5px] leading-[17px] text-text-secondary">{props.sub}</span>
           </Show>
         </span>
         <Icon name="chevronDown" size={20} class={['shrink-0 text-text-secondary transition-transform duration-200', { 'rotate-180': open() }]} />
@@ -444,7 +443,7 @@ function PersonLine(props: { duty: Duty }) {
  */
 function Picker() {
   const taken = createMemo(() => new Set(entryPeople().flatMap(d => [d.assignedUser, d.requestedUser, d.assignedGroup]).filter(Boolean) as string[]));
-  const ranked = createMemo(() => planRankPeople(candidates() || [], appEvents()));
+  const ranked = createMemo(() => planRankPeople(candidates() || [], planEvents()));
   const shortNames = createMemo(() => {
     const people = ranked();
     const names = planShortNames(people.map(planCandidateName));
@@ -538,13 +537,22 @@ function PickChip(props: { label: string; chosen: boolean; onClick: () => void; 
 // --- When ---
 function WhenRow() {
   const timed = () => slot().minutes > 0 && slot().start !== null;
+  /** The order has the name of a new entry already: without a place of its own it is there. */
+  const there = () => known().places.length > 0;
+  /** Where that is, unless it is called the same there: the songs of the band's task. */
+  const whereItIs = () => {
+    const titles = [...new Set(known().places.map(programItemTitle))];
+    if (titles.every(title => sameName(title, entryName()))) return null;
+    if (titles.length > 2) return t('plan_when_with_many', 'with {count} entries', { count: known().places.length });
+    return t('plan_when_with', 'with {names}', { names: andList(titles.map(title => t('plan_quoted', '“{name}”', { name: title }))) });
+  };
   const value = () =>
     !inProgram()
-      ? t('plan_when_whole', 'During the whole event')
+      ? there() ? t('plan_when_as_is', 'As it is in the order') : t('plan_when_whole', 'During the whole event')
       : timed() ? t('plan_when_range', '{start} – {end}', { start: slot().start ?? '', end: slot().end ?? '' }) : t('plan_when_place', 'No. {place} in the order', { place: slot().place + 1 });
   const sub = () =>
     !inProgram()
-      ? t('plan_when_free', 'no set time')
+      ? there() ? whereItIs() : t('plan_when_free', 'no set time')
       : [
           slot().after ? t('plan_when_after', 'after “{name}”', { name: slot().after ?? '' }) : t('plan_when_first', 'at the very start'),
           slot().minutes > 0 ? t('plan_minutes', '{minutes} min', { minutes: slot().minutes }) : t('plan_no_duration', 'no duration')
@@ -571,18 +579,20 @@ function WhenRow() {
         onChange={value => setInProgram(value === 'order')}
         options={[
           { value: 'order', label: t('plan_in_program', 'In the order') },
-          { value: 'during', label: t('plan_when_event', 'During the event') }
+          { value: 'during', label: there() ? t('plan_as_is', 'As it is') : t('plan_when_event', 'During the event') }
         ]}
       />
       <Show
         when={inProgram()}
         fallback={
           <p class="px-0.5 text-[13px] leading-[18px] text-text-secondary">
-            {!isSong()
-              ? t('plan_during_text', 'Shows in the duty roster under “During the event” – without a set time.')
-              : entryName()
-                ? t('plan_during_song', 'Without a place in the order, “{name}” becomes a task for the whole event – without a time or key.', { name: entryName() })
-                : t('plan_during_song_any', 'Without a place in the order, the song becomes a task for the whole event – without a time or key.')}
+            {there()
+              ? t('plan_during_known', 'Whoever you add here helps where it already is in the order of service.')
+              : !isSong()
+                ? t('plan_during_text', 'Shows in the duty roster under “During the event” – without a set time.')
+                : entryName()
+                  ? t('plan_during_song', 'Without a place in the order, “{name}” becomes a task for the whole event – without a time or key.', { name: entryName() })
+                  : t('plan_during_song_any', 'Without a place in the order, the song becomes a task for the whole event – without a time or key.')}
           </p>
         }
       >

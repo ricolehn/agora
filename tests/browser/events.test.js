@@ -260,6 +260,126 @@ describe('events (browser)', { skip: skipReason || false }, () => {
     assert.deepEqual([await order(), await tasks()], [['Welcome'], ['Host']]);
   });
 
+  test('the plan card: a name the plan has is joined where it is; with a place it comes in once more, and nothing moves', async () => {
+    const { http } = app;
+    const song = async title => (await http.ok(http.call('owner', 'POST', '/api/songs', { title, key: 'D', content: title }))).id;
+    const songs = [await song('Silent night'), await song('Angels we have heard on high')];
+    const created = await http.ok(http.call('owner', 'POST', '/api/events', { title: 'Christmas Eve', date: inDays(16), startTime: '17:00' }));
+    const eventId = created.event?.id || created.id;
+    // Mia plays both songs
+    await http.ok(http.call('owner', 'POST', `/api/events/${eventId}/duties`, { roleName: 'Band', targetUserId: http.uids.mia }));
+    await http.ok(http.call('owner', 'PUT', `/api/events/${eventId}/program`, {
+      items: [{ songId: songs[0], minutes: 5, who: 'Band' }, { title: 'Sermon', minutes: 20 }, { songId: songs[1], minutes: 5, who: 'Band' }]
+    }));
+    const order = async () => (await http.ok(http.call('owner', 'GET', `/api/events/${eventId}/program`))).items.map(item => [item.title || item.songId, item.who || '', item.minutes]);
+    const tasks = async () => (await http.ok(http.call('owner', 'GET', '/api/events'))).find(e => e.id === eventId).duties.map(duty => [duty.roleName, duty.requestedUserName]);
+    const before = [[songs[0], 'Band', 5], ['Sermon', '', 20], [songs[1], 'Band', 5]];
+    assert.deepEqual(await order(), before);
+
+    const owner = await app.signIn('owner');
+    await openEvent(owner, 'Christmas Eve');
+    await page$(owner).getByRole('tab', { name: 'Plan' }).click();
+    const card = owner.page.locator('#plan-entry-modal');
+    const add = async name => {
+      await owner.page.locator('#detail-btn-add-duty').click();
+      if (name) await card.locator('#plan-entry-name').fill(name);
+    };
+    const line = () => card.locator('#plan-entry-clash').textContent();
+
+    // One more for the band: Max joins both songs, which stay where they are
+    await add('band');
+    assert.equal(await line(), '“band” already exists – whoever you add here joins it there.');
+    await card.locator('#plan-row-when').getByText('As it is in the order').waitFor();
+    await card.locator('#plan-row-when').getByText('with “Silent night” and “Angels we have heard on high”').waitFor();
+    await card.locator('#plan-row-who-toggle').click();
+    await card.getByRole('checkbox', { name: 'Max Test' }).waitFor();
+    // Mia is on it already
+    assert.equal(await card.getByRole('checkbox', { name: 'Mia Test' }).count(), 0);
+    await card.getByRole('checkbox', { name: 'Max Test' }).click();
+    await card.getByRole('button', { name: 'Add & ask', exact: true }).click();
+    await owner.toast('Added to “Band” · Request sent');
+    assert.deepEqual([await order(), await tasks()], [before, [['Band', 'Mia Test'], ['Band', 'Max Test']]]);
+
+    // With a place in the order it is one more item for the same people
+    await add('Band');
+    await card.locator('#plan-row-when-toggle').click();
+    await card.getByRole('radio', { name: 'As it is' }).and(card.locator('[aria-checked="true"]')).waitFor();
+    await card.locator('#plan-row-when').getByText('Whoever you add here helps where it already is in the order of service.').waitFor();
+    await card.getByRole('radio', { name: 'In the order' }).click();
+    await card.getByRole('button', { name: 'Put it here, 17:00' }).click();
+    assert.equal(await line(), '“Band” is already in the order of service – adding it puts it there once more, with everyone on it.');
+    await card.getByRole('button', { name: 'Add', exact: true }).click();
+    await owner.toast('“Band” is in the order of service');
+    assert.deepEqual([await order(), (await tasks()).length], [[['Band', 'Band', 10], ...before], 2]);
+
+    // A song can be sung again: the name typed for a task before says nothing about it
+    await add('Band');
+    await card.locator('#plan-row-when').getByText('with 3 entries').waitFor();
+    await card.getByRole('tab', { name: 'Song' }).click();
+    await card.locator('#plan-song-list').getByRole('button', { name: /Silent night/ }).waitFor();
+    assert.equal(await card.locator('#plan-entry-clash').count(), 0);
+    await card.locator('#plan-song-list').getByRole('button', { name: /Silent night/ }).click();
+    assert.equal(await line(), '“Silent night” is already in the order of service – adding it puts it there once more, with everyone on it.');
+    await card.getByRole('button', { name: 'Add', exact: true }).click();
+    await owner.toast('“Silent night” is in the order of service');
+    assert.deepEqual([await order(), (await tasks()).length], [[['Band', 'Band', 10], ...before, [songs[0], 'Band', 5]], 2]);
+
+    // Nobody added to what is there: nothing to save
+    await add('Sermon');
+    assert.equal(await line(), '“Sermon” already exists – whoever you add here joins it there.');
+    await card.locator('#plan-row-when').getByText('As it is in the order').waitFor();
+    await card.getByRole('button', { name: 'Add', exact: true }).click();
+    await owner.toast('“Sermon” is in the order of service');
+    assert.deepEqual([(await order()).length, (await tasks()).length], [5, 2]);
+  });
+
+  test('the plan card: it goes as it was sent, though the plan has the change before the card is gone', async () => {
+    const { http } = app;
+    const created = await http.ok(http.call('owner', 'POST', '/api/events', { title: 'Evening prayer', date: inDays(18), startTime: '19:00' }));
+    const eventId = created.event?.id || created.id;
+    await http.ok(http.call('owner', 'PUT', `/api/events/${eventId}/program`, { items: [{ title: 'Arrival', minutes: 10 }, { title: 'Prayer', minutes: 20 }] }));
+    const owner = await app.signIn('owner');
+    await openEvent(owner, 'Evening prayer');
+    await page$(owner).getByRole('tab', { name: 'Plan' }).click();
+    const card = owner.page.locator('#plan-entry-modal');
+    const closes = async button => {
+      const sent = await card.evaluate(modal => {
+        window.__said = [];
+        new MutationObserver(() => modal.isConnected && window.__said.push(modal.innerText)).observe(document.body, { subtree: true, childList: true, characterData: true });
+        return modal.innerText;
+      });
+      await card.getByRole('button', { name: button, exact: true }).click();
+      await card.waitFor({ state: 'detached' });
+      assert.deepEqual(await owner.page.evaluate(text => [...new Set(window.__said)].filter(said => said !== text), sent), [], button);
+    };
+    // A new item and a new task: their names are in the plan by then
+    await owner.page.locator('#detail-btn-add-duty').click();
+    await card.locator('#plan-entry-name').fill('Blessing');
+    await card.locator('#plan-row-when-toggle').click();
+    await card.getByRole('radio', { name: 'In the order' }).click();
+    // Refused, the card stays and can be sent again
+    owner.expectProblems(/^500 PUT \/api\/events\/[^/]+\/program$/);
+    await owner.page.route('**/program', route =>
+      route.request().method() === 'PUT' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Not right now' }) }) : route.fallback()
+    );
+    await card.getByRole('button', { name: 'Add', exact: true }).click();
+    await owner.toast('Not right now');
+    await owner.page.unroute('**/program');
+    await closes('Add');
+    await owner.page.locator('#detail-btn-add-duty').click();
+    await card.locator('#plan-entry-name').fill('Candles');
+    await closes('Add');
+    // An item that leaves the order, and one that is deleted
+    await page$(owner).getByRole('button', { name: /Prayer/ }).click();
+    await card.locator('#plan-row-when-toggle').click();
+    await card.getByRole('radio', { name: 'During the event' }).click();
+    await closes('Save');
+    await page$(owner).getByRole('button', { name: /Arrival/ }).click();
+    await card.getByRole('button', { name: 'Delete entry' }).click();
+    await closes('Delete');
+    assert.deepEqual((await http.ok(http.call('owner', 'GET', `/api/events/${eventId}/program`))).items.map(item => item.title), ['Blessing']);
+  });
+
   test('a public link: a visitor sees the event without an account and registers as a guest', async () => {
     const owner = await app.signIn('owner');
     await newEvent(owner, 'New Event');

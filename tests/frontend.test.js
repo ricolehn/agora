@@ -722,15 +722,38 @@ describe('the plan entry card (web/src/lib/plan.ts), as in the Android app', () 
     assert.equal(planWhoName(ADVENT.duties[5]), 'Tim Becker');
   });
 
+  // An item called like the task "Setup", which Tim does with the "Tech"
+  const namesake = item('p8', 'Setup', 10, 'Tech');
+
+  test('a name finds its task and where that is', async () => {
+    const { planKnown } = await load();
+    const find = (name, order = items) => {
+      const { task, places } = planKnown(order, roles, title, name);
+      return [task, places.map((i) => i.id)];
+    };
+    assert.deepEqual(find('setup'), ['Setup', []]);
+    // The task of two songs, and one of them by its title: whoever joins is there for both
+    assert.deepEqual(find('Worship'), ['Worship', ['p2', 'p3']]);
+    assert.deepEqual(find('joy to the world'), ['Worship', ['p2', 'p3']]);
+    // In the order without a task so far: an item, and what one has under "who" as text only
+    assert.deepEqual(find('Gospel choir concert'), [null, ['p7']]);
+    assert.deepEqual(find('Children\'s church'), [null, ['p4']]);
+    // An item that only has the task's name is on another task, and stands for that one where there is no such task
+    assert.deepEqual(find('Setup', [...items, namesake]), ['Setup', []]);
+    assert.deepEqual(find('Microphones', [...items, item('p9', 'Microphones', 10, 'Tech')]), ['Tech', ['p9']]);
+    assert.deepEqual(find('Cloakroom'), [null, []]);
+    assert.deepEqual(find(' '), [null, []]);
+  });
+
   test('a name the plan has says what adding it does', async () => {
-    const { planClash } = await load();
-    const clash = (name, inProgram) => planClash(items, roles, title, name, inProgram);
+    const { planClash, planKnown } = await load();
+    const clash = (name, inProgram) => planClash(planKnown(items, roles, title, name), inProgram);
     assert.equal(clash('setup', false), 'joinsTask');
     assert.equal(clash('Setup', true), 'taskIntoOrder');
-    assert.equal(clash('Devotion', true), 'movesInOrder');
-    assert.equal(clash('Devotion', false), 'leavesOrder');
-    // Worship is the task of the songs, which stand in the order
-    assert.equal(clash('Worship', true), 'movesInOrder');
+    for (const name of ['Devotion', 'Worship', 'Joy to the world', 'Children\'s church']) {
+      assert.equal(clash(name, false), 'joinsTask', name);
+      assert.equal(clash(name, true), 'onceMore', name);
+    }
     assert.equal(clash('Cloakroom', true), 'none');
     assert.equal(clash('', false), 'none');
   });
@@ -761,19 +784,42 @@ describe('the plan entry card (web/src/lib/plan.ts), as in the Android app', () 
     assert.deepEqual(task.program[0], added({ title: 'Setup', who: 'Setup' }));
   });
 
-  test('a new entry moves the item it stands for', async () => {
-    // "Devotion" stands in the order: it moves to the start with the card's duration and keeps its who
-    const moved = (await commit({ entry: 'Devotion', inProgram: true, asking: false, position: 0, minutes: 20 })).program;
-    assert.equal(moved.length, 7);
-    assert.deepEqual(moved[0], { ...items[5], minutes: 20 });
-    // During the event it leaves the order and stays as a task
-    const out = await commit({ entry: 'Devotion', inProgram: false, asking: false });
-    assert.equal(out.emptyTask, true);
-    assert.deepEqual(out.program, items.filter((i) => i.id !== 'p6'));
+  test('a new entry leaves the order as it is', async () => {
+    const { planItemTask, planKnown } = await load();
+    /** Where the plan shows whoever is asked with the entry. */
+    const shown = ({ program, roleName }) => (program || items).filter((i) => planItemTask(i, [...roles, roleName], title) === roleName);
+    // Everything the plan has a name for: its titles, its tasks and what is under "who" as text only
+    const names = new Set([...titles, ...roles, ...items.map((i) => i.who), 'Cloakroom'].filter(Boolean));
+    for (const entry of names) {
+      const { places } = planKnown(items, roles, title, entry);
+      // Without a place nothing in the order changes, and whoever is asked is where the card says
+      const joined = await commit({ entry, inProgram: false, asking: true });
+      assert.equal(joined.program, null, entry);
+      assert.deepEqual(shown(joined), places, entry);
+      // With a place it comes in as one more, and is there for the same people
+      const placed = await commit({ entry, inProgram: true, asking: true, position: 0 });
+      assert.deepEqual(placed.program.slice(1), items, entry);
+      assert.deepEqual(shown(placed), [placed.program[0], ...places], entry);
+      // Nobody asked: an empty task only where the plan has nothing of the name
+      const alone = await commit({ entry, inProgram: false, asking: false });
+      assert.deepEqual([alone.program, alone.emptyTask], [null, entry === 'Cloakroom'], entry);
+    }
   });
 
-  // An item called like the task "Setup", which Tim does with the "Tech"
-  const namesake = item('p8', 'Setup', 10, 'Tech');
+  test('a name in the order comes in once more', async () => {
+    // One more item for the band: the task of the songs, which stay where they are
+    const worship = (await commit({ entry: 'worship', inProgram: true, asking: false, position: 3 })).program;
+    assert.deepEqual(worship[3], added({ title: 'worship', who: 'Worship' }));
+    assert.deepEqual(worship.filter((_, i) => i !== 3), items);
+    // The same song again, in another key and with the same people; the first one keeps its own
+    const again = (await commit({ entry: 'Joy to the world', inProgram: true, asking: false, minutes: 5, songId: 's2', songKey: 'A', note: 'All verses' })).program;
+    assert.deepEqual(again, [...items, added({ who: 'Worship', minutes: 5, songId: 's2', songKey: 'A', note: 'All verses' })]);
+    // Another song of the same title is a song of its own
+    assert.equal((await commit({ entry: 'Joy to the world', inProgram: true, asking: false, minutes: 5, songId: 's9' })).program.at(-1).songId, 's9');
+    // Without a task so far there is nobody to bring along
+    assert.deepEqual((await commit({ entry: 'Devotion', inProgram: true, asking: false })).program, [...items, added({ title: 'Devotion' })]);
+  });
+
   const edit = (id, role, fields) => {
     const own = items.find((i) => i.id === id) || null;
     return commit({ item: own, role, editing: true, entry: role || own.title, asking: false, ...fields });

@@ -222,25 +222,38 @@ export function planAndList(names: string[], pair: (rest: string, last: string) 
 }
 
 /**
- * How a new entry meets what the plan already has under its name (the card says what adding it does):
- * - joinsTask: a task during the event has the name, whoever is picked joins it
- * - taskIntoOrder: a task during the event has the name and the entry goes into the order: the task moves there
- * - movesInOrder: an item of the order has the name (or its task): it moves to the chosen place
- * - leavesOrder: an item of the order has the name and the entry is during the event: the item leaves the order
+ * What the plan already has under the name of a new entry: the [task] whoever is picked joins (null: none so far) and the
+ * [places] of the order where its people are. A song or an item is known by its title too, and stands for the task it is on.
  */
-export type PlanClash = 'none' | 'joinsTask' | 'taskIntoOrder' | 'movesInOrder' | 'leavesOrder';
-
-/** The item of the order that a new entry named [entry] stands for (by its task or its title), if there is one. */
-export function planLinkedItem<T extends PlanItem>(items: T[], roles: string[], title: (item: T) => string, entry: string): T | null {
-    if (!entry.trim()) return null;
-    const roleName = roles.find(role => sameName(role, entry)) || entry;
-    return items.find(item => planItemTask(item, [roleName], title) !== null) || null;
+export interface PlanKnown<T extends PlanItem> {
+    task: string | null;
+    places: T[];
 }
 
-export function planClash<T extends PlanItem>(items: T[], roles: string[], title: (item: T) => string, entry: string, inProgram: boolean): PlanClash {
-    if (!entry.trim()) return 'none';
-    if (planLinkedItem(items, roles, title, entry)) return inProgram ? 'movesInOrder' : 'leavesOrder';
-    if (roles.some(role => sameName(role, entry))) return inProgram ? 'taskIntoOrder' : 'joinsTask';
+export function planKnown<T extends PlanItem>(items: T[], roles: string[], title: (item: T) => string, entry: string): PlanKnown<T> {
+    if (!entry.trim()) return { task: null, places: [] };
+    const taskOf = (item: T, among: string[]) => planItemTask(item, among, title);
+    const task =
+        roles.find(role => sameName(role, entry)) ??
+        items.filter(item => sameName(title(item), entry)).map(item => taskOf(item, roles)).find(role => role !== null) ??
+        null;
+    // Without a task so far, whoever is asked shows wherever the order has the name
+    const all = task === null ? [...roles, entry] : roles;
+    return { task, places: items.filter(item => taskOf(item, all) === (task ?? entry)) };
+}
+
+/**
+ * How a new entry meets what the plan already has under its name (the card says what adding it does). Nothing in the
+ * order moves for it:
+ * - joinsTask: whoever is picked joins what has the name, wherever it is
+ * - taskIntoOrder: a task during the event has the name and the entry goes into the order: the task moves there
+ * - onceMore: the order has the name and the entry goes there too: it comes in once more, for the same people
+ */
+export type PlanClash = 'none' | 'joinsTask' | 'taskIntoOrder' | 'onceMore';
+
+export function planClash(known: PlanKnown<PlanItem>, inProgram: boolean): PlanClash {
+    if (known.places.length) return inProgram ? 'onceMore' : 'joinsTask';
+    if (known.task !== null) return inProgram ? 'taskIntoOrder' : 'joinsTask';
     return 'none';
 }
 
@@ -291,25 +304,25 @@ const itemFacts = (item: PlanItem) => [item.id, item.title || '', item.who || ''
 const sameItems = (a: PlanItem[], b: PlanItem[]) => JSON.stringify(a.map(itemFacts)) === JSON.stringify(b.map(itemFacts));
 
 /**
- * Saving a new entry or an existing one: the entry is the task of its name, an item already standing for it is
- * updated and moved to [position] (or taken out of the order), a new one is added there.
+ * Saving a new entry or an existing one. The item of an existing entry is updated and moved to [position], or leaves the
+ * order. A new entry only ever adds: an item of its own at [position], or people to the task it names (see planKnown).
  */
 export function planCommit<T extends PlanItem>(input: PlanCommitInput<T>): PlanCommit {
     const { items, roles, item } = input;
-    const roleName = input.role || roles.find(role => sameName(role, input.entry)) || input.entry;
+    const known = input.editing ? null : planKnown(items, roles, input.title, input.entry);
+    const roleName = input.role || known?.task || roles.find(role => sameName(role, input.entry)) || input.entry;
     const hasTask = roles.some(role => sameName(role, roleName));
     // An item whose "who" is plain text keeps it: an empty task under its title would take the text's place in its row
     const textWho = !!item && !input.role && !!item.who?.trim();
-    const emptyTask = !input.asking && !hasTask && (!input.inProgram || (input.editing && !textWho));
-    const linked: PlanItem | null = input.editing ? item : items.find(i => planItemTask(i, [roleName], input.title) !== null) || null;
-    const duration = input.minutes === null ? null : Math.min(Math.max(0, input.minutes), PLAN_MINUTES_MAX);
-    let next: PlanItem[] = items;
+    const open = known ? !input.inProgram && !known.places.length : !input.inProgram || !textWho;
+    const emptyTask = open && !input.asking && !hasTask;
+    const next: PlanItem[] = item ? items.filter(i => i.id !== item.id) : [...items];
     if (input.inProgram) {
-        const songKey = input.songId ? input.songKey.trim() : item ? (item.songId ? input.songKey.trim() : '') : linked?.songKey || '';
+        const duration = input.minutes === null ? null : Math.min(Math.max(0, input.minutes), PLAN_MINUTES_MAX);
         const note = input.note.trim().slice(0, PLAN_NOTE_MAX);
-        // A new entry that finds its item keeps the item's note unless it brings one
-        const placed: PlanItem = linked
-            ? { ...linked, minutes: duration, note: !item && !note ? linked.note || '' : note, songKey }
+        const songKey = input.songId || item?.songId ? input.songKey.trim() : '';
+        const placed: PlanItem = item
+            ? { ...item, minutes: duration, note, songKey }
             : {
                   id: '',
                   title: input.songId ? '' : input.entry,
@@ -319,11 +332,7 @@ export function planCommit<T extends PlanItem>(input: PlanCommitInput<T>): PlanC
                   note,
                   songKey
               };
-        const rest: PlanItem[] = linked ? items.filter(i => i.id !== linked.id) : [...items];
-        rest.splice(Math.min(Math.max(0, input.position), rest.length), 0, placed);
-        next = rest;
-    } else if (linked) {
-        next = items.filter(i => i.id !== linked.id);
+        next.splice(Math.min(Math.max(0, input.position), next.length), 0, placed);
     }
     return { roleName, hasTask, emptyTask, program: sameItems(next, items) ? null : next };
 }
