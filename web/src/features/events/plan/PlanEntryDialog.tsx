@@ -9,18 +9,34 @@ import { Button } from '../../../ui/Button';
 import { DialogBodyContext } from '../../../ui/context';
 import { CloseButton, Modal } from '../../../ui/Modal';
 import {
-  addEntry, busy, chosenSong, confirm, confirmed, dirty, editing, entryName, isSong, name, pickedGroups, pickedPersons, saveEdit, setConfirm,
-  type PlanConfirm
+  addEntry, busy, chosenSong, confirm, confirmed, deletion, dirty, editing, entryItem, entryName, entryPeople, isSong, name, pickedGroups, pickedPersons,
+  saveEdit, setConfirm, type PlanConfirm
 } from './entry';
 import { EntryCard, SheetHead, WhatPart } from './PlanEntryParts';
-import { PLAN_ENTRY_MODAL } from './program';
+import { PLAN_ENTRY_MODAL, programItemTitle } from './program';
 
 const close = () => closeModal(PLAN_ENTRY_MODAL);
 
-/** The question of the footer: "Delete “Coffee” with everyone asked for it?" */
+/** The other entries that keep the people of the one to delete. */
+const staying = (action: PlanConfirm) => (action.kind === 'delete' && entryPeople().length ? deletion().sharing : []);
+
+/** The question of the footer: "Delete “Coffee” with everyone asked for it?" An entry goes by its name in the plan, someone is taken off its task. */
 function question(action: PlanConfirm) {
-  if (action.kind === 'delete') return t('plan_delete_confirm', 'Delete “{name}” with everyone asked for it?', { name: entryName() });
-  return t('plan_remove_confirm', 'Remove {name} from “{entry}”?', { name: planWhoName(action.duty) || t('details_person', 'Person'), entry: entryName() });
+  if (action.kind === 'remove') {
+    return t('plan_remove_confirm', 'Remove {name} from “{entry}”?', { name: planWhoName(action.duty) || t('details_person', 'Person'), entry: entryName() });
+  }
+  const item = entryItem();
+  const name = item ? programItemTitle(item) : entryName();
+  return entryPeople().length && !staying(action).length
+    ? t('plan_delete_confirm', 'Delete “{name}” with everyone asked for it?', { name })
+    : t('plan_delete_confirm_only', 'Delete “{name}”?', { name });
+}
+
+/** Who stays all the same: "Everyone on it stays for “Joy to the world”." ('' when nobody does) */
+function whoStays(action: PlanConfirm) {
+  const others = staying(action);
+  if (others.length === 1) return t('plan_delete_stays', 'Everyone on it stays for “{name}”.', { name: programItemTitle(others[0]) });
+  return others.length ? t('plan_delete_stays_many', 'Everyone on it stays for {count} other entries.', { count: others.length }) : '';
 }
 
 function Footer() {
@@ -63,8 +79,9 @@ function Footer() {
       >
         {action => (
           <>
-            <p class="px-0.5 pb-2.5 text-[14.5px] leading-5 font-semibold text-text">{question(action())}</p>
-            <div class="flex items-center gap-2.5">
+            <p class="px-0.5 text-[14.5px] leading-5 font-semibold text-text">{question(action())}</p>
+            <Show when={whoStays(action())}>{stays => <p class="px-0.5 pt-0.5 text-[13px] leading-[18px] text-text-secondary">{stays()}</p>}</Show>
+            <div class="flex items-center gap-2.5 pt-2.5">
               <Button variant="secondary" class="h-[46px]" disabled={busy()} onClick={() => setConfirm(null)}>
                 {t('btn_cancel', 'Cancel')}
               </Button>

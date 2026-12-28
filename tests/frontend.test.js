@@ -772,6 +772,8 @@ describe('the plan entry card (web/src/lib/plan.ts), as in the Android app', () 
     assert.deepEqual(out.program, items.filter((i) => i.id !== 'p6'));
   });
 
+  // An item called like the task "Setup", which Tim does with the "Tech"
+  const namesake = item('p8', 'Setup', 10, 'Tech');
   const edit = (id, role, fields) => {
     const own = items.find((i) => i.id === id) || null;
     return commit({ item: own, role, editing: true, entry: role || own.title, asking: false, ...fields });
@@ -796,7 +798,44 @@ describe('the plan entry card (web/src/lib/plan.ts), as in the Android app', () 
     // Another key for a song, a note
     const song = (await edit('p3', 'Worship', { inProgram: true, position: 2, minutes: 5, songKey: ' A ', note: ' Second verse solo ' })).program[2];
     assert.deepEqual(song, { ...items[2], songKey: 'A', note: 'Second verse solo' });
+    // An item that only has the name of a task during the event is on another task: it stays where it is when that one moves into the order
+    const own = await edit(null, 'Setup', { inProgram: true, position: 0, items: [...items, namesake] });
+    assert.deepEqual(own.program, [added({ title: 'Setup', who: 'Setup' }), ...items, namesake]);
     // Nothing changed: the order stays as it is
     assert.equal((await edit('p1', 'Punch stand', { inProgram: true, position: 0, minutes: 30 })).program, null);
+  });
+
+  test('an entry is the one that was clicked', async () => {
+    const { planEntryItem } = await load();
+    const entry = (id, role, order = items) => planEntryItem(order, roles, title, id, role)?.id;
+    assert.equal(entry('p3', null), 'p3');
+    // Gone meanwhile: the other song of its task is another entry
+    assert.equal(entry('p2', 'Worship', items.filter((i) => i.id !== 'p2')), undefined);
+    // A task during the event has no item until it moves into the order
+    assert.equal(entry(undefined, 'Setup'), undefined);
+    assert.equal(entry(undefined, 'Setup', [...items, namesake, item('p9', 'Setup', 10, 'Setup')]), 'p9');
+    assert.equal(entry(undefined, 'Setup', [...items, namesake]), undefined);
+    assert.equal(entry(undefined, null), undefined);
+  });
+
+  test('deleting an entry leaves the others their people', async () => {
+    const { planDelete } = await load();
+    const remove = (id, role, order = items) => {
+      const { program, sharing } = planDelete(order, roles, title, order.find((i) => i.id === id) || null, role);
+      return { program, sharing: sharing.map((i) => i.id) };
+    };
+    const without = (...ids) => items.filter((i) => !ids.includes(i.id));
+    // One of two songs: the other one stays, and with it whoever is on their task
+    assert.deepEqual(remove('p2', 'Worship'), { program: without('p2'), sharing: ['p3'] });
+    // The last one takes the task along
+    assert.deepEqual(remove('p3', 'Worship', without('p2')), { program: without('p2', 'p3'), sharing: [] });
+    // The task's own item goes before the songs that point to it, too
+    assert.deepEqual(remove('p0', 'Worship', [item('p0', 'Worship', 20, ''), ...items]).sharing, ['p2', 'p3']);
+    // An item without a task, and a task without a place in the order
+    assert.deepEqual(remove('p7', null), { program: without('p7'), sharing: [] });
+    assert.deepEqual(remove(null, 'Setup'), { program: null, sharing: [] });
+    // An item that only has the task's name does not go with it, and does not keep it either
+    assert.deepEqual(remove(null, 'Setup', [...items, namesake]), { program: null, sharing: [] });
+    assert.deepEqual(remove('p8', 'Tech', [...items, namesake]), { program: items, sharing: [] });
   });
 });

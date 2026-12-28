@@ -34,16 +34,19 @@ export interface Songbook {
 }
 
 const songCollator = () => new Intl.Collator(uiLocale(), { sensitivity: 'base', numeric: true });
-export const sortSongs = (list: Song[]) => list.sort((a, b) => songCollator().compare(a.title || '', b.title || ''));
+export const sortSongs = (list: Song[], collator: Intl.Collator) => list.sort((a, b) => collator.compare(a.title || '', b.title || ''));
 
 // Loaded when something first reads it - the songbook tab, a song's address, an event's plan with songs - and again
 // on every visit, live update and change (app/serverData.ts). Other parts read the songs on the way: until the first
 // answer there is none (null), and a failed first load is a value too
 const serverSongbook = createServerData<Songbook | null>(
-  () =>
-    apiJson<{ songs?: Song[]; canManage?: boolean; ccliLicense?: string }>('/songs', 'GET', undefined, t('songbook_load_failed', 'Songbook could not be loaded')).then(
-      data => ({ songs: sortSongs([...(data.songs || [])]), canManage: data.canManage === true, license: data.ccliLicense || '' })
-    ),
+  () => {
+    // Reads the language, so before the request: only up to there a loader is untracked (app/serverData.ts)
+    const collator = songCollator();
+    return apiJson<{ songs?: Song[]; canManage?: boolean; ccliLicense?: string }>('/songs', 'GET', undefined, t('songbook_load_failed', 'Songbook could not be loaded')).then(
+      data => ({ songs: sortSongs([...(data.songs || [])], collator), canManage: data.canManage === true, license: data.ccliLicense || '' })
+    );
+  },
   { loadingValue: null, failed: err => ({ songs: [], canManage: false, license: '', error: errorMessage(err) }) }
 );
 /** Loads the songs again (the list keeps showing the last ones meanwhile); resolves to the songbook then. */

@@ -245,6 +245,15 @@ export function planClash<T extends PlanItem>(items: T[], roles: string[], title
 }
 
 /**
+ * The item of the order an existing entry is: the one that was clicked ([itemId]) and never another one of its task. A task
+ * during the event ([role]) has one only once the plan shows its people there, not where an item just has the same name.
+ */
+export function planEntryItem<T extends PlanItem>(items: T[], roles: string[], title: (item: T) => string, itemId: string | undefined, role: string | null): T | null {
+    if (itemId) return items.find(item => item.id === itemId) || null;
+    return (role && items.find(item => planItemTask(item, roles, title) === role)) || null;
+}
+
+/**
  * What saving an entry does: the task ([roleName]) the people are asked for, whether an empty task has to be added (a
  * task without people and without a place in the order would vanish otherwise) and the order of service afterwards
  * ([program], null: unchanged).
@@ -292,7 +301,7 @@ export function planCommit<T extends PlanItem>(input: PlanCommitInput<T>): PlanC
     // An item whose "who" is plain text keeps it: an empty task under its title would take the text's place in its row
     const textWho = !!item && !input.role && !!item.who?.trim();
     const emptyTask = !input.asking && !hasTask && (!input.inProgram || (input.editing && !textWho));
-    const linked: PlanItem | null = item || items.find(i => planItemTask(i, [roleName], input.title) !== null) || null;
+    const linked: PlanItem | null = input.editing ? item : items.find(i => planItemTask(i, [roleName], input.title) !== null) || null;
     const duration = input.minutes === null ? null : Math.min(Math.max(0, input.minutes), PLAN_MINUTES_MAX);
     let next: PlanItem[] = items;
     if (input.inProgram) {
@@ -317,4 +326,21 @@ export function planCommit<T extends PlanItem>(input: PlanCommitInput<T>): PlanC
         next = items.filter(i => i.id !== linked.id);
     }
     return { roleName, hasTask, emptyTask, program: sameItems(next, items) ? null : next };
+}
+
+/**
+ * What deleting an entry does: its own item leaves the order, no other one ([program] afterwards, null: unchanged). Its task
+ * goes with everyone who is on it, unless other items of the order are on the same task ([sharing]): then they all stay.
+ */
+export interface PlanDeletion<T extends PlanItem> {
+    sharing: T[];
+    program: T[] | null;
+}
+
+export function planDelete<T extends PlanItem>(items: T[], roles: string[], title: (item: T) => string, item: T | null, role: string | null): PlanDeletion<T> {
+    const rest = items.filter(i => i.id !== item?.id);
+    return {
+        sharing: role ? rest.filter(i => planItemTask(i, roles, title) === role) : [],
+        program: rest.length === items.length ? null : rest
+    };
 }

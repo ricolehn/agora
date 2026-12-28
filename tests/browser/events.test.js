@@ -210,11 +210,54 @@ describe('events (browser)', { skip: skipReason || false }, () => {
     // The task stays, open again
     await card.locator('#plan-row-who').getByText('Still open').waitFor();
     await card.getByRole('button', { name: 'Delete entry' }).click();
-    await footer.getByText('Delete “Coffee” with everyone asked for it?').waitFor();
+    // Nobody is on it any more
+    await footer.getByText('Delete “Coffee”?', { exact: true }).waitFor();
     await footer.getByRole('button', { name: 'Delete', exact: true }).click();
     await owner.toast('Entry deleted');
     await card.waitFor({ state: 'hidden' });
     await until(async () => (await page$(owner).getByRole('button', { name: /Coffee/ }).count()) === 0, 'the entry gone from the plan');
+  });
+
+  test('the plan card: deleting takes only the entry that was clicked; its people stay as long as another one needs them', async () => {
+    const { http } = app;
+    const song = async title => (await http.ok(http.call('owner', 'POST', '/api/songs', { title, content: title }))).id;
+    const songs = [await song('Lift up your heads'), await song('Daughter of Zion')];
+    const created = await http.ok(http.call('owner', 'POST', '/api/events', { title: 'Carol service', date: inDays(14), startTime: '15:00' }));
+    const eventId = created.event?.id || created.id;
+    // Mia plays both songs and is asked for the welcome at the door - the order has an item of that name, which Max does
+    for (const [roleName, who] of [['Worship', 'mia'], ['Welcome', 'mia'], ['Host', 'max']]) {
+      await http.ok(http.call('owner', 'POST', `/api/events/${eventId}/duties`, { roleName, targetUserId: http.uids[who] }));
+    }
+    await http.ok(http.call('owner', 'PUT', `/api/events/${eventId}/program`, {
+      items: [{ title: 'Welcome', minutes: 5, who: 'Host' }, { songId: songs[0], minutes: 5, who: 'Worship' }, { songId: songs[1], minutes: 5, who: 'Worship' }]
+    }));
+    const order = async () => (await http.ok(http.call('owner', 'GET', `/api/events/${eventId}/program`))).items.map(item => item.title || item.songId);
+    const tasks = async () => (await http.ok(http.call('owner', 'GET', '/api/events'))).find(e => e.id === eventId).duties.map(duty => duty.roleName).sort();
+
+    const owner = await app.signIn('owner');
+    await openEvent(owner, 'Carol service');
+    await page$(owner).getByRole('tab', { name: 'Plan' }).click();
+    const card = owner.page.locator('#plan-entry-modal');
+    const footer = card.locator('#plan-entry-footer');
+    const remove = async (row, question, stays) => {
+      // Beside the song's own link, which opens the songbook
+      await row.click({ position: { x: 10, y: 10 } });
+      await card.getByRole('button', { name: 'Delete entry' }).click();
+      await footer.getByText(question, { exact: true }).waitFor();
+      assert.deepEqual(await footer.locator('p').allTextContents(), [question, stays].filter(Boolean));
+      await footer.getByRole('button', { name: 'Delete', exact: true }).click();
+      await card.waitFor({ state: 'hidden' });
+    };
+    const row = name => page$(owner).getByRole('button', { name }).and(page$(owner).locator('div'));
+    // One of two songs: the other one and Mia stay
+    await remove(row(/Lift up your heads/), 'Delete “Lift up your heads”?', 'Everyone on it stays for “Daughter of Zion”.');
+    assert.deepEqual([await order(), await tasks()], [['Welcome', songs[1]], ['Host', 'Welcome', 'Worship']]);
+    // The task during the event goes without the item that only has its name
+    await remove(row(/Welcome/).last(), 'Delete “Welcome” with everyone asked for it?');
+    assert.deepEqual([await order(), await tasks()], [['Welcome', songs[1]], ['Host', 'Worship']]);
+    // With the last song Mia goes too
+    await remove(row(/Daughter of Zion/), 'Delete “Daughter of Zion” with everyone asked for it?');
+    assert.deepEqual([await order(), await tasks()], [['Welcome'], ['Host']]);
   });
 
   test('a public link: a visitor sees the event without an account and registers as a guest', async () => {

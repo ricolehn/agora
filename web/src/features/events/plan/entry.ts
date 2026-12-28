@@ -10,11 +10,12 @@ import { t } from '../../../app/i18n';
 import { closeModal, openModal } from '../../../app/modals';
 import { showToast } from '../../../app/toast';
 import {
-  PLAN_KEYS, PLAN_KEY_MAX, PLAN_SONG_MINUTES, PLAN_TASK_MINUTES, planClash, planCommit, planHasAssignee, planLinkedItem, planSlot, planWhoName, sameName
+  PLAN_KEYS, PLAN_KEY_MAX, PLAN_SONG_MINUTES, PLAN_TASK_MINUTES, planClash, planCommit, planDelete, planEntryItem, planHasAssignee, planLinkedItem,
+  planSlot, planWhoName, sameName
 } from '../../../lib/plan';
 import { songbookReady, songs } from '../../songbook/api';
 import { appEvents, loadEventsData, type AppEvent } from '../store';
-import { PLAN_ENTRY_MODAL, itemTask, programItemTitle, programItems, setProgramItems, type Duty, type ProgramItem } from './program';
+import { PLAN_ENTRY_MODAL, itemTask, programItemTitle, programItems, roleOf, setProgramItems, type Duty, type ProgramItem } from './program';
 import type { Candidate, ProgramAnswer } from '../types';
 import type { Group } from '../../../app/types';
 
@@ -137,6 +138,8 @@ export const textWho = () => {
   const who = entryItem()?.who?.trim();
   return editing() && !role() && who && !sameName(who, entryName()) ? who : null;
 };
+/** What deleting the entry does: the footer's question says it, and "Delete" does it. */
+export const deletion = createMemo(() => planDelete(entryItems(), entryRoles(), programItemTitle, entryItem(), role()));
 export const pickedPersons = () => picks().filter(pick => !pick.groupId).length;
 export const pickedGroups = () => picks().filter(pick => pick.groupId);
 
@@ -184,7 +187,7 @@ export function openPlanEntry(ev: AppEvent, request: { mode: 'new' } | { mode: '
   const items = programItems(ev.id);
   const isEdit = request.mode === 'edit';
   const targetRole = isEdit ? request.role || null : null;
-  const item = !isEdit ? null : (request.itemId ? items.find(i => i.id === request.itemId) : targetRole ? items.find(i => itemTask(i, [targetRole])) : null) || null;
+  const item = isEdit ? planEntryItem(items, planRoles(ev), programItemTitle, request.itemId, targetRole) : null;
   const index = item ? items.indexOf(item) : -1;
   // A new task starts with a duration for when it goes into the order; an existing item keeps its own
   const startMinutes = item ? item.minutes ?? null : PLAN_TASK_MINUTES;
@@ -401,19 +404,18 @@ export function saveEdit() {
   });
 }
 
-/** Does what the footer asked: deletes the entry with everyone asked for it, or takes one person off it. */
+/** Does what the footer asked: deletes the entry (its people stay while another one needs them), or takes one person off it. */
 export function confirmed() {
   const action = confirm();
   const ev = entryEvent();
   if (!action || !ev) return;
   if (action.kind === 'delete') {
     const task = role();
-    const item = entryItem();
-    const items = entryItems();
+    const { sharing, program } = deletion();
     return void run(async () => {
-      await Promise.all((ev.duties || []).filter((d: Duty) => task && sameName(d.roleName, task)).map((d: Duty) => apiJson(`/events/duties/${d.id}`, 'DELETE')));
-      const next = items.filter(i => i.id !== item?.id && !(task && itemTask(i, [task])));
-      if (next.length !== items.length) await saveProgram(ev, next);
+      const leaving = sharing.length ? [] : (ev.duties || []).filter((d: Duty) => roleOf(d) === task);
+      await Promise.all(leaving.map((d: Duty) => apiJson(`/events/duties/${d.id}`, 'DELETE')));
+      if (program) await saveProgram(ev, program);
       closeModal(PLAN_ENTRY_MODAL, false, true);
       showToast(t('plan_deleted', 'Entry deleted'), 'info');
       await loadEventsData();
