@@ -851,6 +851,38 @@ describe('the plan entry card (web/src/lib/plan.ts), as in the Android app', () 
     assert.equal((await edit('p1', 'Punch stand', { inProgram: true, position: 0, minutes: 30 })).program, null);
   });
 
+  // What goes from the order to the whole event does not get lost, also where other items are on its task or have its name
+  test('what leaves the order stays in the plan', async () => {
+    const { planItemTask } = await load();
+    const order = [
+      ...items, item('x1', 'Worship', 10, ''), item('x2', '', 5, 'Worship', 's2'), item('x3', 'Devotion', 10, ''),
+      { ...namesake, id: 'x4' }, item('x5', 'Microphones', 10, 'Tech')
+    ];
+    // The task of the whole event each one is afterwards, null where the order still has its name
+    const during = {};
+    for (const own of order) {
+      const role = planItemTask(own, roles, title);
+      const saved = await commit({ items: order, item: own, role, editing: true, entry: role || title(own), inProgram: false, asking: false });
+      const rest = order.filter((i) => i !== own);
+      assert.deepEqual(saved.program, rest, own.id);
+      // The others are on the same tasks as before
+      const tasks = saved.emptyTask ? [...roles, saved.roleName] : roles;
+      const inOrder = rest.map((i) => planItemTask(i, tasks, title));
+      assert.deepEqual(inOrder, rest.map((i) => planItemTask(i, roles, title)), own.id);
+      during[own.id] = tasks.includes(saved.roleName) && !inOrder.includes(saved.roleName) ? saved.roleName : null;
+    }
+    assert.deepEqual(during, {
+      // Alone on its task, or without one so far: that task, or one by its title
+      p1: 'Punch stand', p5: 'Cake buffet', p4: 'Nativity play of the children', p7: 'Gospel choir concert',
+      // The band stays for its other songs: a task of its own, also for a song that is sung twice
+      p2: 'O come, all ye faithful', p3: 'Joy to the world', x2: 'Joy to the world', x5: 'Microphones',
+      // There is a task of its title during the event already
+      x4: 'Setup',
+      // The same name twice, and an item called like the task of the songs: only its place goes
+      p6: null, x3: null, x1: null
+    });
+  });
+
   test('an entry is the one that was clicked', async () => {
     const { planEntryItem } = await load();
     const entry = (id, role, order = items) => planEntryItem(order, roles, title, id, role)?.id;
@@ -883,5 +915,7 @@ describe('the plan entry card (web/src/lib/plan.ts), as in the Android app', () 
     // An item that only has the task's name does not go with it, and does not keep it either
     assert.deepEqual(remove(null, 'Setup', [...items, namesake]), { program: null, sharing: [] });
     assert.deepEqual(remove('p8', 'Tech', [...items, namesake]), { program: items, sharing: [] });
+    // Nor do the songs keep a second task that is only written like theirs
+    assert.deepEqual(planDelete(items, [...roles, 'worship'], title, null, 'worship').sharing, []);
   });
 });

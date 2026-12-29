@@ -221,6 +221,10 @@ export function planAndList(names: string[], pair: (rest: string, last: string) 
     return pair(names.slice(0, -1).join(', '), names[names.length - 1]);
 }
 
+/** The items of the order that show the people of the task [name], also as long as nobody is on it. */
+const planPlaces = <T extends PlanItem>(items: T[], roles: string[], title: (item: T) => string, name: string) =>
+    items.filter(item => sameName(planItemTask(item, [...roles, name], title), name));
+
 /**
  * What the plan already has under the name of a new entry: the [task] whoever is picked joins (null: none so far) and the
  * [places] of the order where its people are. A song or an item is known by its title too, and stands for the task it is on.
@@ -232,14 +236,11 @@ export interface PlanKnown<T extends PlanItem> {
 
 export function planKnown<T extends PlanItem>(items: T[], roles: string[], title: (item: T) => string, entry: string): PlanKnown<T> {
     if (!entry.trim()) return { task: null, places: [] };
-    const taskOf = (item: T, among: string[]) => planItemTask(item, among, title);
     const task =
         roles.find(role => sameName(role, entry)) ??
-        items.filter(item => sameName(title(item), entry)).map(item => taskOf(item, roles)).find(role => role !== null) ??
+        items.filter(item => sameName(title(item), entry)).map(item => planItemTask(item, roles, title)).find(role => role !== null) ??
         null;
-    // Without a task so far, whoever is asked shows wherever the order has the name
-    const all = task === null ? [...roles, entry] : roles;
-    return { task, places: items.filter(item => taskOf(item, all) === (task ?? entry)) };
+    return { task, places: planPlaces(items, roles, title, task ?? entry) };
 }
 
 /**
@@ -264,6 +265,15 @@ export function planClash(known: PlanKnown<PlanItem>, inProgram: boolean): PlanC
 export function planEntryItem<T extends PlanItem>(items: T[], roles: string[], title: (item: T) => string, itemId: string | undefined, role: string | null): T | null {
     if (itemId) return items.find(item => item.id === itemId) || null;
     return (role && items.find(item => planItemTask(item, roles, title) === role)) || null;
+}
+
+/**
+ * The task an [item] of the order becomes for the whole event: the one it is on ([role]) with everyone on it, or one by its
+ * title while other items are on that, where everyone stays. null: the order has that name elsewhere too, only the item goes.
+ */
+export function planDuringTask<T extends PlanItem>(items: T[], roles: string[], title: (item: T) => string, item: T, role: string | null): string | null {
+    const others = items.filter(i => i.id !== item.id);
+    return [role ?? '', title(item)].find(name => name.trim() && !planPlaces(others, roles, title, name).length) ?? null;
 }
 
 /**
@@ -305,16 +315,18 @@ const sameItems = (a: PlanItem[], b: PlanItem[]) => JSON.stringify(a.map(itemFac
 
 /**
  * Saving a new entry or an existing one. The item of an existing entry is updated and moved to [position], or leaves the
- * order. A new entry only ever adds: an item of its own at [position], or people to the task it names (see planKnown).
+ * order and becomes a task of the event (see planDuringTask). A new entry only ever adds: an item of its own at
+ * [position], or people to the task it names (see planKnown).
  */
 export function planCommit<T extends PlanItem>(input: PlanCommitInput<T>): PlanCommit {
     const { items, roles, item } = input;
     const known = input.editing ? null : planKnown(items, roles, input.title, input.entry);
-    const roleName = input.role || known?.task || roles.find(role => sameName(role, input.entry)) || input.entry;
+    const during = item && !input.inProgram ? planDuringTask(items, roles, input.title, item, input.role) : null;
+    const roleName = during || input.role || known?.task || roles.find(role => sameName(role, input.entry)) || input.entry;
     const hasTask = roles.some(role => sameName(role, roleName));
     // An item whose "who" is plain text keeps it: an empty task under its title would take the text's place in its row
     const textWho = !!item && !input.role && !!item.who?.trim();
-    const open = known ? !input.inProgram && !known.places.length : !input.inProgram || !textWho;
+    const open = known ? !input.inProgram && !known.places.length : input.inProgram ? !textWho : during !== null;
     const emptyTask = open && !input.asking && !hasTask;
     const next: PlanItem[] = item ? items.filter(i => i.id !== item.id) : [...items];
     if (input.inProgram) {

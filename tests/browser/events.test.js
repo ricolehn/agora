@@ -333,6 +333,64 @@ describe('events (browser)', { skip: skipReason || false }, () => {
     assert.deepEqual([(await order()).length, (await tasks()).length], [5, 2]);
   });
 
+  test('the plan card: what shares its task becomes one of its own for the whole event; what the order has twice only loses its place', async () => {
+    const { http } = app;
+    const song = async title => (await http.ok(http.call('owner', 'POST', '/api/songs', { title, key: 'D', content: title }))).id;
+    const songs = [await song('O holy night'), await song('The first Noel')];
+    const created = await http.ok(http.call('owner', 'POST', '/api/events', { title: 'Candlelight service', date: inDays(17), startTime: '18:00' }));
+    const eventId = created.event?.id || created.id;
+    // Mia plays both songs, Max speaks at the start and at the end and has the announcements
+    for (const [roleName, who] of [['Worship', 'mia'], ['Host', 'max']]) {
+      await http.ok(http.call('owner', 'POST', `/api/events/${eventId}/duties`, { roleName, targetUserId: http.uids[who] }));
+    }
+    await http.ok(http.call('owner', 'PUT', `/api/events/${eventId}/program`, {
+      items: [
+        { title: 'Host', minutes: 5 }, { songId: songs[0], minutes: 5, who: 'Worship' }, { songId: songs[1], minutes: 5, who: 'Worship' },
+        { title: 'Announcements', minutes: 5, who: 'Host' }, { title: 'Host', minutes: 10 }
+      ]
+    }));
+    const order = async () => (await http.ok(http.call('owner', 'GET', `/api/events/${eventId}/program`))).items.map(item => item.title || item.songId);
+    const tasks = async () => (await http.ok(http.call('owner', 'GET', '/api/events'))).find(e => e.id === eventId).duties.map(duty => [duty.roleName, duty.requestedUserName || '']).sort();
+
+    const owner = await app.signIn('owner');
+    await openEvent(owner, 'Candlelight service');
+    await page$(owner).getByRole('tab', { name: 'Plan' }).click();
+    const card = owner.page.locator('#plan-entry-modal');
+    const when = card.locator('#plan-row-when');
+    /** Opens an entry and takes its place in the order: the other choice, the answer with the line under it, and what the row says. */
+    const leave = async (name, choice, answer, says) => {
+      // Beside the song's own link, which opens the songbook
+      await page$(owner).getByRole('button', { name }).and(page$(owner).locator('div')).first().click({ position: { x: 10, y: 10 } });
+      await when.locator('#plan-row-when-toggle').click();
+      assert.deepEqual(await when.getByRole('radio').allTextContents(), ['In the order', choice]);
+      await when.getByRole('radio', { name: choice }).click();
+      assert.deepEqual((await when.locator('#plan-row-when-toggle').innerText()).split('\n').slice(1), answer);
+      await when.getByText(says, { exact: true }).waitFor();
+      await card.getByRole('button', { name: 'Save', exact: true }).click();
+      await card.waitFor({ state: 'hidden' });
+    };
+    // One of two songs: it is there for the whole event by its own name, Mia stays for the other one
+    await leave(/O holy night/, 'During the event', ['During the whole event', 'Everyone on it stays for “The first Noel”.'],
+      'Without a place in the order, “O holy night” becomes a task for the whole event – without a time or key.');
+    const roster = [['Host', 'Max Test'], ['O holy night', ''], ['Worship', 'Mia Test']];
+    assert.deepEqual([await order(), await tasks()], [['Host', songs[1], 'Announcements', 'Host'], roster]);
+    await page$(owner).getByText('O holy night', { exact: true }).waitFor();
+    // The same for an item that is no song
+    await leave(/Announcements/, 'During the event', ['During the whole event', 'Everyone on it stays for 2 other entries.'],
+      'Without a place in the order, “Announcements” becomes a task for the whole event – without a set time.');
+    roster.unshift(['Announcements', '']);
+    assert.deepEqual([await order(), await tasks()], [['Host', songs[1], 'Host'], roster]);
+    // The last song is what the band does for the whole event
+    await leave(/The first Noel/, 'During the event', ['During the whole event', 'no set time'],
+      'Without a place in the order, “Worship” becomes a task for the whole event – without a time or key.');
+    assert.deepEqual([await order(), await tasks()], [['Host', 'Host'], roster]);
+    // The same item twice: as long as the other one is in the order Max is there, and only this place goes
+    await leave(/Host/, 'Without a place', ['Only elsewhere in the order', 'Everyone on it stays for “Host”.'], '“Host” stays elsewhere in the order – only this place goes.');
+    assert.deepEqual([await order(), await tasks()], [['Host'], roster]);
+    await leave(/Host/, 'During the event', ['During the whole event', 'no set time'], 'Shows in the duty roster under “During the event” – without a set time.');
+    assert.deepEqual([await order(), await tasks()], [[], roster]);
+  });
+
   test('the plan card: it goes as it was sent, though the plan has the change before the card is gone', async () => {
     const { http } = app;
     const created = await http.ok(http.call('owner', 'POST', '/api/events', { title: 'Evening prayer', date: inDays(18), startTime: '19:00' }));

@@ -10,8 +10,8 @@ import { t } from '../../../app/i18n';
 import { closeModal, openModal } from '../../../app/modals';
 import { showToast } from '../../../app/toast';
 import {
-  PLAN_KEYS, PLAN_KEY_MAX, PLAN_SONG_MINUTES, PLAN_TASK_MINUTES, planClash, planCommit, planDelete, planEntryItem, planHasAssignee, planKnown,
-  planSlot, planWhoName, sameName
+  PLAN_KEYS, PLAN_KEY_MAX, PLAN_SONG_MINUTES, PLAN_TASK_MINUTES, planClash, planCommit, planDelete, planDuringTask, planEntryItem, planHasAssignee,
+  planKnown, planSlot, planWhoName, sameName
 } from '../../../lib/plan';
 import { songbookReady, songs } from '../../songbook/api';
 import { appEvents, loadEventsData, type AppEvent } from '../store';
@@ -144,7 +144,20 @@ export const textWho = () => {
   return editing() && !role() && who && !sameName(who, entryName()) ? who : null;
 };
 /** What deleting the entry does: the footer's question says it, and "Delete" does it. */
-export const deletion = createMemo(() => planDelete(entryItems(), entryRoles(), programItemTitle, entryItem(), role()));
+const deletion = createMemo(() => planDelete(entryItems(), entryRoles(), programItemTitle, entryItem(), role()));
+/** Who stays all the same when the entry goes or becomes a task of its own: "Everyone on it stays for “Joy to the world”." ('' when nobody does) */
+export const whoStays = () => {
+  const others = entryPeople().length ? deletion().sharing : [];
+  if (others.length === 1) return t('plan_delete_stays', 'Everyone on it stays for “{name}”.', { name: programItemTitle(others[0]) });
+  return others.length ? t('plan_delete_stays_many', 'Everyone on it stays for {count} other entries.', { count: others.length }) : '';
+};
+/** The task an item of the order becomes for the whole event. */
+export const during = createMemo(() => {
+  const item = entryItem();
+  return item && planDuringTask(entryItems(), entryRoles(), programItemTitle, item, role());
+});
+/** The order has the name of an item elsewhere too: it cannot be a task of the event, only its place goes. */
+export const elsewhere = () => !!entryItem() && !during();
 export const pickedPersons = () => picks().filter(pick => !pick.groupId).length;
 export const pickedGroups = () => picks().filter(pick => pick.groupId);
 

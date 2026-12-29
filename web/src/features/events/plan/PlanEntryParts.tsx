@@ -19,10 +19,10 @@ import { Icon, type IconName } from '../../../ui/Icon';
 import { PillTabs } from '../../../ui/PillTabs';
 import { songs } from '../../songbook/api';
 import {
-  askNow, askOpen, assignableGroups, busy, candidates, chooseSong, chosenSong, clash, clearSong, defaultDuties, editing, entryItems, entryName,
-  entryPeople, entryRoles, inProgram, isSong, keyText, known, name, note, openAsk, originalKey, pickKey, pickQuery, pickedGroups, pickedPersons,
-  picks, planEvents, setConfirm, setInProgram, setKind, setMinutes, setName, setNote, setPickQuery, setPosition, setSongQuery, showKey, showNote,
-  shownKey, shownRow, slot, songQuery, songsReady, textWho, toggleRow, togglePick, typeKey, type CardRow, type PlanPick
+  askNow, askOpen, assignableGroups, busy, candidates, chooseSong, chosenSong, clash, clearSong, defaultDuties, during, editing, elsewhere, entryItems,
+  entryName, entryPeople, entryRoles, inProgram, isSong, keyText, known, name, note, openAsk, originalKey, pickKey, pickQuery, pickedGroups,
+  pickedPersons, picks, planEvents, setConfirm, setInProgram, setKind, setMinutes, setName, setNote, setPickQuery, setPosition, setSongQuery, showKey,
+  showNote, shownKey, shownRow, slot, songQuery, songsReady, textWho, toggleRow, togglePick, typeKey, whoStays, type CardRow, type PlanPick
 } from './entry';
 import { GroupBadge } from './PlanPeople';
 import { programItemTitle, type Duty } from './program';
@@ -80,7 +80,8 @@ function ChoiceChip(props: { label: string; chosen: boolean; onClick: () => void
 
 // --- The head: a new entry is a task or a song; an existing one says what it is and can be deleted ---
 export function SheetHead() {
-  const songInOrder = () => isSong() && inProgram();
+  const inOrder = () => inProgram() || elsewhere();
+  const songInOrder = () => isSong() && inOrder();
   return (
     <Show
       when={editing()}
@@ -102,7 +103,7 @@ export function SheetHead() {
         <span class="truncate text-[13.5px] font-semibold text-text-secondary">
           {songInOrder()
             ? t('plan_kind_song_item', 'Song in the order of service')
-            : inProgram() ? t('plan_kind_item', 'Item in the order of service') : t('plan_kind_during', 'Task during the event')}
+            : inOrder() ? t('plan_kind_item', 'Item in the order of service') : t('plan_kind_during', 'Task during the event')}
         </span>
       </div>
       <button
@@ -546,17 +547,32 @@ function WhenRow() {
     if (titles.length > 2) return t('plan_when_with_many', 'with {count} entries', { count: known().places.length });
     return t('plan_when_with', 'with {names}', { names: andList(titles.map(title => t('plan_quoted', '“{name}”', { name: title }))) });
   };
-  const value = () =>
-    !inProgram()
-      ? there() ? t('plan_when_as_is', 'As it is in the order') : t('plan_when_whole', 'During the whole event')
-      : timed() ? t('plan_when_range', '{start} – {end}', { start: slot().start ?? '', end: slot().end ?? '' }) : t('plan_when_place', 'No. {place} in the order', { place: slot().place + 1 });
+  const value = () => {
+    if (inProgram()) return timed() ? t('plan_when_range', '{start} – {end}', { start: slot().start ?? '', end: slot().end ?? '' }) : t('plan_when_place', 'No. {place} in the order', { place: slot().place + 1 });
+    if (elsewhere()) return t('plan_when_elsewhere', 'Only elsewhere in the order');
+    return there() ? t('plan_when_as_is', 'As it is in the order') : t('plan_when_whole', 'During the whole event');
+  };
   const sub = () =>
     !inProgram()
-      ? there() ? whereItIs() : t('plan_when_free', 'no set time')
+      ? whoStays() || (there() ? whereItIs() : elsewhere() ? null : t('plan_when_free', 'no set time'))
       : [
           slot().after ? t('plan_when_after', 'after “{name}”', { name: slot().after ?? '' }) : t('plan_when_first', 'at the very start'),
           slot().minutes > 0 ? t('plan_minutes', '{minutes} min', { minutes: slot().minutes }) : t('plan_no_duration', 'no duration')
         ].join(' · ');
+  /** What the entry is without a place of its own in the order. */
+  const noPlace = () => {
+    const name = during() || entryName();
+    if (elsewhere()) return t('plan_during_elsewhere', '“{name}” stays elsewhere in the order – only this place goes.', { name });
+    if (there()) return t('plan_during_known', 'Whoever you add here helps where it already is in the order of service.');
+    if (isSong()) {
+      return name
+        ? t('plan_during_song', 'Without a place in the order, “{name}” becomes a task for the whole event – without a time or key.', { name })
+        : t('plan_during_song_any', 'Without a place in the order, the song becomes a task for the whole event – without a time or key.');
+    }
+    return sameName(name, entryName())
+      ? t('plan_during_text', 'Shows in the duty roster under “During the event” – without a set time.')
+      : t('plan_during_own', 'Without a place in the order, “{name}” becomes a task for the whole event – without a set time.', { name });
+  };
   const info = () => {
     const s = slot();
     const times = { start: s.start ?? '', end: s.end ?? '', finish: s.finish ?? '' };
@@ -579,22 +595,12 @@ function WhenRow() {
         onChange={value => setInProgram(value === 'order')}
         options={[
           { value: 'order', label: t('plan_in_program', 'In the order') },
-          { value: 'during', label: there() ? t('plan_as_is', 'As it is') : t('plan_when_event', 'During the event') }
+          { value: 'during', label: elsewhere() ? t('plan_no_place', 'Without a place') : there() ? t('plan_as_is', 'As it is') : t('plan_when_event', 'During the event') }
         ]}
       />
       <Show
         when={inProgram()}
-        fallback={
-          <p class="px-0.5 text-[13px] leading-[18px] text-text-secondary">
-            {there()
-              ? t('plan_during_known', 'Whoever you add here helps where it already is in the order of service.')
-              : !isSong()
-                ? t('plan_during_text', 'Shows in the duty roster under “During the event” – without a set time.')
-                : entryName()
-                  ? t('plan_during_song', 'Without a place in the order, “{name}” becomes a task for the whole event – without a time or key.', { name: entryName() })
-                  : t('plan_during_song_any', 'Without a place in the order, the song becomes a task for the whole event – without a time or key.')}
-          </p>
-        }
+        fallback={<p class="px-0.5 text-[13px] leading-[18px] text-text-secondary">{noPlace()}</p>}
       >
         <span class={CAPS}>{t('plan_slot_caption', 'Place · tap a gap')}</span>
         <SlotTimeline />
