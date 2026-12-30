@@ -20,6 +20,7 @@ const dbRateLimit = rateLimitOf(MINUTE, 180);
 const protectedActionRateLimit = rateLimitOf(MINUTE, 300);
 const adminRateLimit = rateLimitOf(MINUTE, 300);
 const aiChatRateLimit = rateLimitOf(MINUTE, 20);
+const aiFileRateLimit = rateLimitOf(MINUTE, 60);
 
 module.exports = {
   MINUTE,
@@ -31,5 +32,6 @@ module.exports = {
   dbRateLimit,
   protectedActionRateLimit,
   adminRateLimit,
-  aiChatRateLimit
+  aiChatRateLimit,
+  aiFileRateLimit
 };

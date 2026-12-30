@@ -6,6 +6,8 @@
 // one turn of the model, its thoughts and text streamed through ctx.out, the lookups it asks for returned;
 // refused(failed, request, { lookedUp }) - which part of a refused request to leave out (or which effort level to
 // try instead); addLookups(state, turn, results) - the model's turn and the results of its lookups, appended.
+// fileTypes: the pictures and documents it takes, with a message ({ role, content, files }) or with the result of a
+// lookup ({ call, result, files }) - see the files in shared.js.
 const ADAPTERS = {
   anthropic: require('./anthropic'),
   gemini: require('./gemini'),

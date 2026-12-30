@@ -116,7 +116,7 @@ export function liveTitle(thinking: unknown, { max = 72, settled = true } = {}):
 // The lookups the server makes for the AI (backend/aiTools.js), as the chat names them
 export const LOOKUP_NAMES: Record<string, string> = {
     payments: 'payments', expenses: 'expenses', donations: 'donations', money: 'money', members: 'members',
-    events: 'events', money_totals: 'totals', finance_changes: 'change log', unknown: 'data'
+    events: 'events', money_totals: 'totals', finance_changes: 'change log', receipts: 'receipts', unknown: 'data'
 };
 
 /** What a lookup reads ({ tool, from, to, about }): "expenses 2019–2024 “Christmas”". [t]: the app's translator. */
@@ -144,7 +144,8 @@ const FOUND: Record<string, [string, string]> = {
     events: ['{n} event', '{n} events'],
     changes: ['{n} change', '{n} changes'],
     members: ['{n} member', '{n} members'],
-    periods: ['{n} period', '{n} periods']
+    periods: ['{n} period', '{n} periods'],
+    receipts: ['{n} receipt', '{n} receipts']
 };
 
 /** What a finished lookup found ({ count, unit, eur, cut } or { error }): "12 entries · €345.50". */

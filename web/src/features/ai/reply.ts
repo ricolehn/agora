@@ -78,7 +78,7 @@ export interface ReplyElements {
 // The icon of each lookup among the steps
 const LOOKUP_ICONS: Record<string, IconName> = {
   payments: 'coin', expenses: 'receipt', donations: 'heart', money: 'coin', members: 'users',
-  events: 'calendar', money_totals: 'poll', finance_changes: 'history'
+  events: 'calendar', money_totals: 'poll', finance_changes: 'history', receipts: 'receipt'
 };
 
 // How the line moves: the app's easing (--ease), how long "Thinking" stays at least before the first real title takes
@@ -101,10 +101,13 @@ const initialView = (): ReplyView => ({
   sign: 'thinking', error: '', report: null
 });
 
-export function createAiReply() {
+/** [storedAnswer]: of a stored conversation - complete from the start (how the AI came to it is not stored: no line). */
+export function createAiReply(storedAnswer?: string) {
+  const isStored = storedAnswer !== undefined;
   const els: ReplyElements = {};
-  const state = initialView();
-  const [view, setView] = createStore(initialView());
+  const begin = (): ReplyView => (isStored ? { ...initialView(), live: false, gone: true, sign: 'resting', answer: storedAnswer } : initialView());
+  const state = begin();
+  const [view, setView] = createStore(begin());
   const put = (changes: Partial<ReplyView>) => {
     Object.assign(state, changes);
     setView(draft => {
@@ -124,8 +127,8 @@ export function createAiReply() {
   const workSteps = () => work.steps;
   const started = Date.now();
   const thinkingTitle = t('ai_thinking', 'Thinking');
-  let complete = false;
-  let stopped = false;
+  let complete = isStored;
+  let stopped = isStored;
   const signState = (live: boolean) => put({ sign: live ? 'thinking' : complete ? 'resting' : 'calm' });
 
   // --- The line: what it says ---
@@ -134,7 +137,7 @@ export function createAiReply() {
     key: ++wordKey, text, leaving: false, dots: text.endsWith('…') ? '' : '…', delay: -((Date.now() - started) % 1800)
   });
   let lineTitle = '';
-  let folded = false;
+  let folded = isStored;
   let folding: Animation | null = null;
   const foldLine = (away: boolean) => {
     if (away === folded) return;
@@ -193,8 +196,10 @@ export function createAiReply() {
     });
   };
   const pacer = createTitlePacer<boolean>(showTitle);
-  pacer.want(thinkingTitle, { tag: true });
-  signState(true);
+  if (!isStored) {
+    pacer.want(thinkingTitle, { tag: true });
+    signState(true);
+  }
 
   // When the answer began (0: the AI is still working - a lookup after some text makes that text a note again)
   let answeringSince = 0;
@@ -214,7 +219,7 @@ export function createAiReply() {
       if (moves(time)) time.animate([{ width: '0px', marginLeft: '-6px', opacity: 0 }, { width: `${time.getBoundingClientRect().width}px`, marginLeft: '0px', opacity: 1 }], { duration: 260, easing: AI_EASE });
     });
   };
-  const tick = setInterval(() => {
+  const tick = isStored ? undefined : setInterval(() => {
     if (!answeringSince) showSeconds();
   }, 1000);
   const doneLabel = () => (work.lookups ? t('ai_thought_lookups', 'Thought · looked up {n}×', { n: work.lookups }) : t('ai_thought', 'Thought'));

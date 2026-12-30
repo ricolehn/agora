@@ -6,6 +6,7 @@ const events = require('./events');
 const community = require('./community');
 const mentoring = require('./mentoring');
 const system = require('./system');
+const ai = require('./ai');
 const { SERVER_ONLY_RULES } = require('./fields');
 
 // The structure this code expects. An installation whose database is older is upgraded by backend/db/migrations.
@@ -18,8 +19,13 @@ const AREAS = [
   { key: 'community', title: 'Community', module: community },
   { key: 'mentoring', title: 'Mentoring', module: mentoring },
   { key: 'media', title: 'Media library', module: system, names: ['media_folder_rules'] },
+  { key: 'ai', title: 'AI assistant', module: ai },
   { key: 'system', title: 'System', module: system, names: ['system_settings', 'system_secrets', 'system_push_devices', 'system_content_reports', 'system_migrations'] }
 ];
+
+// Tables that came after this structure was released: the upgrade from the old structure (backend/db/upgrade) knows
+// nothing of them, every start makes those that are missing (pocketbase.js ensurePocketBaseSchema)
+const ADDED_TABLES = ai.collections.map((spec) => spec.name);
 
 /** Every collection definition, with its area. */
 function allCollections() {
@@ -123,6 +129,7 @@ function mergeIntoCollection(existing, spec, { collectionIdOf, tableName = exist
 module.exports = {
   SCHEMA_VERSION,
   AREAS,
+  ADDED_TABLES,
   allCollections,
   allViews,
   creationOrder,

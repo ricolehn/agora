@@ -10,7 +10,7 @@ const schema = require(path.join(BACKEND_DIR, 'db', 'schema'));
 const { databaseMap, OUTPUT } = require(path.join(BACKEND_DIR, 'db', 'docs'));
 
 // What a table of an area is called
-const PREFIXES = { accounts: ['user_'], finance: ['finance_'], events: ['event_'], community: ['community_'], mentoring: ['mentoring_'], media: ['media_'], system: ['system_'] };
+const PREFIXES = { accounts: ['user_'], finance: ['finance_'], events: ['event_'], community: ['community_'], mentoring: ['mentoring_'], media: ['media_'], ai: ['ai_'], system: ['system_'] };
 const MAIN_TABLES = ['events'];
 
 describe('the database structure', () => {

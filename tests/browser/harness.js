@@ -5,8 +5,8 @@
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const zlib = require('zlib');
 const { REPO_ROOT } = require('../helpers');
+const { pngImage } = require('../pictures');
 const { PASSWORD, hasPocketBase, makeRoot, startPocketBase, startBackend, httpClient, setUpCommunity, stop } = require('../instance');
 
 const WEB_DIR = path.join(REPO_ROOT, 'web');
@@ -53,28 +53,6 @@ async function until(check, message = 'the condition', timeout = 10000) {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error(`timed out after ${timeout} ms waiting for ${message}${last instanceof Error ? ` (${last.message})` : ''}`);
-}
-
-/** A PNG picture of [width] x [height] pixels in one colour ([rgb]), to upload. */
-function pngImage(width = 64, height = 64, [r, g, b] = [217, 119, 6]) {
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-    const head = Buffer.alloc(4);
-    head.writeUInt32BE(data.length);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(zlib.crc32(body));
-    return Buffer.concat([head, body, crc]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  // 8 bits per channel, RGB
-  header[8] = 8;
-  header[9] = 2;
-  // Each row: the filter type (none), then the pixels
-  const line = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: width }, () => [r, g, b]).flat())]);
-  const pixels = zlib.deflateSync(Buffer.concat(Array.from({ length: height }, () => line)));
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', pixels), chunk('IEND', Buffer.alloc(0))]);
 }
 
 /**

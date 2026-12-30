@@ -11,11 +11,18 @@
 //
 // Categories (flowers, rent, technology, ...) are not stored anywhere: they come from words in the descriptions (and
 // the issuer or donor), and every result that searched or sorted into categories lists the descriptions it counted.
+//
+// DRAGON BONE CATACOMBS: the receipts lookup also opens files. What it opens goes along with its result as a picture or
+// PDF (aiProviders), as far as the effort level and the service allow it (aiFiles.js roomForFiles).
 const { INCOME_STATUSES, CHANGE_AREAS } = require('./db/schema/finance');
 const { context } = require('./context');
 const data = require('./v2Data');
+const { receiptNames } = require('./v2/http');
+const { amountValue } = require('./db/codec');
+const { AI_FILES, readFileFor } = require('./aiFiles');
+const { receiptPath } = require('./receipts');
 const eventsStore = require('./db/stores/events');
-const { listGroupRecords, listUserRecords } = require('./pocketbase');
+const { listGroupRecords, listUserRecords, listRequestRecords } = require('./pocketbase');
 const { seatCounts } = require('./eventSeats');
 const { canUserAccessEventDutyPlan } = require('./eventAccess');
 const { can } = require('./permissions');
@@ -193,18 +200,22 @@ const MONEY = {
   donations: { who: 'donor' }
 };
 
-/** The entries of one kind of money as { date, cents, description, who, whoId }, between [from] and [to]. */
+/** The entries of one kind of money as { date, cents, description, who, whoId, receipts }, between [from] and [to]. */
 async function moneyEntries(kind, user, from, to) {
   if (kind === 'payments') {
     const [payments, members] = await Promise.all([data.paymentsFor(user, { from, to }), data.memberRowsFor(user)]);
     const nameOf = new Map(members.map((row) => [row.id, row.name || '']));
-    return payments.map((payment) => ({ date: payment.date || '', cents: payment.amountCents || 0, description: payment.description || '', who: nameOf.get(payment.memberId) || '', whoId: payment.memberId }));
+    return payments.map((payment) => ({ date: payment.date || '', cents: payment.amountCents || 0, description: payment.description || '', who: nameOf.get(payment.memberId) || '', whoId: payment.memberId, receipts: payment.receipts || [] }));
   }
   const list = data.LIST_READS[kind];
   return (await list.rows()).filter(list.shown).map(list.toV2)
-    .map((entry) => ({ date: entry.date || '', cents: entry.amountCents || 0, description: entry.description || '', who: (kind === 'expenses' ? entry.issuer : entry.donorName) || '' }))
+    .map((entry) => ({ date: entry.date || '', cents: entry.amountCents || 0, description: entry.description || '', who: (kind === 'expenses' ? entry.issuer : entry.donorName) || '', receipts: entry.receipts || [] }))
     .filter((entry) => inRange(entry.date, from, to));
 }
+
+const RANDOM_NAME = /^([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.\w+)?$/i;
+/** How a result names a receipt: by the beginning of its random name (enough to open it), an older name as it is. */
+const receiptLabel = (name) => RANDOM_NAME.exec(name)?.[1].toLowerCase() || name;
 
 async function moneyLookup(args, user, limits) {
   const kind = Object.hasOwn(MONEY, args.kind) ? args.kind : null;
@@ -221,6 +232,7 @@ async function moneyLookup(args, user, limits) {
   let entries = await moneyEntries(kind, user, from, to);
   const names = wordsOf(args.who);
   if (names.length) entries = entries.filter((entry) => matchesAny(fold(entry.who), names));
+  if (args.receipt === 'with' || args.receipt === 'without') entries = entries.filter((entry) => (entry.receipts.length > 0) === (args.receipt === 'with'));
   if (days.size) entries = entries.filter((entry) => days.has(entry.date));
   // Where the words were found: in the description, or only in the issuer or donor (payments: the description only)
   const textOf = (entry) => ({ description: fold(entry.description), who: kind === 'payments' ? '' : fold(entry.who) });
@@ -265,10 +277,104 @@ async function moneyLookup(args, user, limits) {
     const rows = groupsOf(entries, keys, valueOf, (entry) => entry.cents).map((group) => [...group.values, eur(sumCents(group.entries)), group.entries.length]);
     return withRows(result, rows, limits);
   }
-  result.columns = ['date', 'eur', who, 'description'];
+  // The receipts of an entry by name (the receipts lookup opens them) - only when there are any
+  const receipts = entries.some((entry) => entry.receipts.length);
+  result.columns = ['date', 'eur', who, 'description', ...(receipts ? ['receipts'] : [])];
   result.order = 'newest first';
-  const rows = [...entries].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.cents - a.cents)).map((entry) => [entry.date, eur(entry.cents), entry.who, entry.description]);
+  const rows = [...entries].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.cents - a.cents))
+    .map((entry) => [entry.date, eur(entry.cents), entry.who, entry.description, ...(receipts ? [entry.receipts.map(receiptLabel).join(', ')] : [])]);
   return withRows(result, rows, limits);
+}
+
+// --- Receipts: the photos and PDFs of expenses, payments and requests, opened for the model to read --------------------
+
+const RECEIPT_KINDS = ['expenses', 'payments', 'requests'];
+const MAX_DESCRIPTION = 120;
+// Unreadable files are passed over; after this many tries the rest is only named (each is read from the disk)
+const MAX_OPENED_FILES = 40;
+const NOT_ATTACHED = {
+  missing: 'the file is no longer there',
+  kind: 'this AI service cannot read this kind of file',
+  size: 'the file is too large',
+  sides: 'the picture is too large',
+  room: 'no more files fit into this question',
+  later: 'open it by its name if you need it'
+};
+
+/** The entries with a receipt, of [kinds] and between [from] and [to]: { kind, date, cents, who, description, receipts }. */
+async function receiptEntries(kinds, user, from, to) {
+  const entries = [];
+  for (const [kind, name] of [['expenses', 'expense'], ['payments', 'payment']]) {
+    if (kinds.includes(kind)) entries.push(...(await moneyEntries(kind, user, from, to)).map((entry) => ({ ...entry, kind: name })));
+  }
+  if (kinds.includes('requests')) {
+    // An approved request names the same files as the entry it was booked as: that one counts
+    const booked = new Set(entries.flatMap((entry) => entry.receipts));
+    for (const record of await listRequestRecords(context.appConfig)) {
+      const details = record.data?.data || {};
+      const asked = Number(record.timestamp) ? toDateStr(new Date(Number(record.timestamp))) : '';
+      entries.push({
+        kind: `${record.type || 'other'} request (${record.status || '?'})`,
+        date: data.DAY.test(details.date) ? details.date : asked,
+        cents: Math.round(amountValue(details.amount) * 100),
+        who: record.personName || '',
+        description: String(details.description || details.note || ''),
+        receipts: receiptNames(details.receipt).filter((name) => !booked.has(name))
+      });
+    }
+  }
+  return entries.filter((entry) => entry.receipts.length && inRange(entry.date, from, to));
+}
+
+/** Opens the receipt [name] for the model, if there is [room] for it: { file } - or { why }: what keeps it from being read. */
+async function openReceipt(name, room) {
+  if (room.opened.has(name)) return { why: 'attached to an earlier lookup', read: true };
+  if (room.opened.size >= room.lookups) return { why: NOT_ATTACHED.room };
+  const path = receiptPath(name);
+  const found = path ? await readFileFor(path, room.types) : { problem: 'missing' };
+  if (found.problem) return { why: NOT_ATTACHED[found.problem] };
+  if (!room.take(found)) return { why: NOT_ATTACHED.room };
+  room.opened.add(name);
+  return { file: { label: `Receipt ${receiptLabel(name)}`, name, type: found.type, data: found.data }, read: true };
+}
+
+async function receiptsLookup(args, user, limits) {
+  // By name - as another lookup gave it, or the text of a request with several - or those of the entries searched for
+  const wanted = [...new Set(receiptNames(args.files).map((name) => name.trim().replace(/^receipt\s+/i, '').toLowerCase()).filter(Boolean))].slice(0, AI_FILES.requestImages);
+  const kinds = !wanted.length && RECEIPT_KINDS.includes(args.kind) ? [args.kind] : RECEIPT_KINDS;
+  let entries = await receiptEntries(kinds, user, wanted.length ? null : dayFrom(args.from), wanted.length ? null : dayTo(args.to));
+  const isWanted = (name) => wanted.some((start) => name.toLowerCase().startsWith(start));
+  if (wanted.length) {
+    entries = entries.map((entry) => ({ ...entry, receipts: entry.receipts.filter(isWanted) }));
+  } else {
+    const names = wordsOf(args.who);
+    const search = wordsOf(args.search);
+    if (names.length) entries = entries.filter((entry) => matchesAny(fold(entry.who), names));
+    if (search.length) entries = entries.filter((entry) => matchesAny(fold(`${entry.description} ${entry.who}`), search));
+  }
+  const found = entries
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.cents - a.cents))
+    .flatMap((entry) => entry.receipts.map((name) => ({ name, entry })));
+
+  const opened = new Map();
+  for (const { name } of found) {
+    if (opened.has(name)) continue;
+    opened.set(name, opened.size < MAX_OPENED_FILES ? await openReceipt(name, limits.files) : { why: NOT_ATTACHED.later });
+  }
+  const list = [...opened.values()];
+  const notFound = wanted.filter((start) => !found.some(({ name }) => name.toLowerCase().startsWith(start)));
+  const result = {
+    total: { receipts: opened.size, attached: list.filter((receipt) => receipt.read).length },
+    ...(notFound.length ? { notFound } : {}),
+    columns: ['receipt', 'kind', 'date', 'eur', 'who', 'description', 'file'],
+    order: 'newest first'
+  };
+  const rows = found.map(({ name, entry }) => {
+    const { file, read, why } = opened.get(name);
+    const description = entry.description.length > MAX_DESCRIPTION ? `${entry.description.slice(0, MAX_DESCRIPTION - 1)}…` : entry.description;
+    return [receiptLabel(name), entry.kind, entry.date, eur(entry.cents), entry.who, description, file ? 'attached' : read ? why : `not attached: ${why}`];
+  });
+  return { text: withRows(result, rows, limits), files: list.map((receipt) => receipt.file).filter(Boolean) };
 }
 
 // --- Members --------------------------------------------------------------------------------------------------------
@@ -525,9 +631,22 @@ const TOOLS = {
       who: { ...TEXTS, description: 'Only these members, issuers or donors (parts of names)' },
       search: { ...TEXTS, description: 'Any of these words in the text (parts of words; case and umlauts ignored)' },
       categories: { type: 'array', description: 'Categories by words in the text; the rest is "other"', items: { type: 'object', properties: { name: { type: 'string' }, words: TEXTS }, required: ['name', 'words'] } },
+      receipt: { type: 'string', enum: ['with', 'without'], description: 'Only entries with, or without, a receipt' },
       groupBy: groupBy(['year', 'month', 'who', 'description', 'category'], '["category","year"]')
     }, ['kind']),
     run: moneyLookup
+  },
+  receipts: {
+    finance: true,
+    files: true,
+    definition: tool('receipts', 'Opens receipts (photos and PDFs) of expenses, payments and requests so you can read them: by name, or those of the entries that match, newest first. Only a few fit into one question.', {
+      files: { ...TEXTS, description: 'These receipts, named as another lookup named them' },
+      kind: { type: 'string', enum: RECEIPT_KINDS },
+      ...PERIOD,
+      who: { ...TEXTS, description: 'Only of these members or issuers (parts of names)' },
+      search: { ...TEXTS, description: 'Any of these words in the text of the entry' }
+    }),
+    run: receiptsLookup
   },
   members: {
     finance: true,
@@ -573,8 +692,13 @@ const TOOLS = {
 /** May [user] use the lookup [name] (asked again before every call: permissions can change during a question). */
 const mayUse = (name, user) => Boolean(TOOLS[name]) && (!TOOLS[name].finance || can(user, 'view_finances'));
 
-/** The tool definitions for a question of [user]: only the lookups they may use. */
-const aiToolDefinitions = (user) => Object.keys(TOOLS).filter((name) => mayUse(name, user)).map((name) => TOOLS[name].definition);
+/**
+ * The tool definitions for a question of [user]: only the lookups they may use - and those that open files only when
+ * the service reads any ([files]).
+ */
+const aiToolDefinitions = (user, { files = false } = {}) => Object.keys(TOOLS)
+  .filter((name) => mayUse(name, user) && (files || !TOOLS[name].files))
+  .map((name) => TOOLS[name].definition);
 
 /** The arguments of a tool call: an object, or JSON text of one. */
 function argumentsOf(raw) {
@@ -587,23 +711,25 @@ function argumentsOf(raw) {
 
 /**
  * Runs the lookup [name] with the model's [rawArguments] for [user] (resolved afresh for this call) within [limits]
- * ({ rows, chars }). Returns the result as compact JSON text - an { error } the model can read when it may not, or
- * the call was wrong.
+ * ({ rows, chars, files: the room for files }). Returns { text, files }: the result as compact JSON text - an { error }
+ * the model can read when it may not, or the call was wrong - and the files it opened.
  */
 async function runAiTool(name, rawArguments, { user, limits }) {
-  if (!TOOLS[name]) return failure(`There is no lookup "${String(name).slice(0, 40)}". Use one of the tools offered.`);
-  if (!mayUse(name, user)) return failure(NOT_ALLOWED);
+  const refused = (message) => ({ text: failure(message), files: [] });
+  if (!TOOLS[name]) return refused(`There is no lookup "${String(name).slice(0, 40)}". Use one of the tools offered.`);
+  if (!mayUse(name, user)) return refused(NOT_ALLOWED);
   let args;
   try {
     args = argumentsOf(rawArguments);
   } catch {
-    return failure('The arguments were no valid JSON object.');
+    return refused('The arguments were no valid JSON object.');
   }
   try {
-    return await TOOLS[name].run(args, user, limits);
+    const result = await TOOLS[name].run(args, user, limits);
+    return typeof result === 'string' ? { text: result, files: [] } : result;
   } catch (err) {
     console.error(`[AI] lookup ${name} failed:`, err);
-    return failure(FAILED);
+    return refused(FAILED);
   }
 }
 
@@ -631,7 +757,7 @@ function describeLookup(name, rawArguments) {
 
 /**
  * What a lookup found, for the chat: { count, unit, eur?, cut? } - or { error }: forbidden, failed. [text]: the
- * result runAiTool gave.
+ * text of the result runAiTool gave. Receipts count as far as they could be opened.
  */
 function foundIn(text) {
   let result;
@@ -642,6 +768,7 @@ function foundIn(text) {
   }
   if (result?.error) return { error: result.error === NOT_ALLOWED ? 'forbidden' : 'failed' };
   const total = result?.total || {};
+  if (Number.isFinite(total.attached)) return { count: total.attached, unit: 'receipts', ...(total.attached < total.receipts ? { cut: true } : {}) };
   const unit = ['entries', 'events', 'changes', 'members', 'periods'].find((key) => Number.isFinite(total[key]));
   if (!unit) return { error: 'failed' };
   return { count: total[unit], unit, ...(Number.isFinite(total.eur) ? { eur: total.eur } : {}), ...(result.cut ? { cut: true } : {}) };

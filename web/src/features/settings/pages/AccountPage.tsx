@@ -37,7 +37,7 @@ function DeleteAccount() {
         <p class="my-3 text-85 leading-[1.5] text-text-secondary">
           {t(
             'delete_account_desc',
-            'Deletes your login and your personal data: profile, profile picture, registrations, mentoring conversations, open requests and notifications. Booked payments stay with your organisation for bookkeeping reasons. This cannot be undone.'
+            'Deletes your login and your personal data: profile, profile picture, registrations, mentoring and AI conversations, open requests and notifications. Booked payments stay with your organisation for bookkeeping reasons. This cannot be undone.'
           )}
         </p>
         <div class="mb-3">

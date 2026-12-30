@@ -8,12 +8,13 @@ import { createSignal, onFlush } from 'solid-js';
 import { apiGet, apiJson, child, db, equalTo, get, orderByChild, query, ref, runTransaction, set, update, isPreviousServer } from './api';
 import { t } from './i18n';
 import { setReloadAll } from './live';
+import { aiStatusOf } from '../lib/aiFiles';
 import { createMutateCollection } from '../lib/collections';
 import { loadPictureVersions } from './pictures';
 import { activeTab, applyInitialRoute, isRouteReady, switchTab, takePendingAiRoute } from './router';
 import {
   canAccessAi, canManageFinances, canManageRegistrationCode, canViewFinances, currentUid, currentUser, isAuthenticated, isOwnerUser,
-  isSuperAdminUser, patchCurrentUser, setAiEnabled
+  isSuperAdminUser, patchCurrentUser, setAiStatus
 } from './session';
 import { hideLoading, showLoading } from './shell';
 import { showToast } from './toast';
@@ -133,6 +134,13 @@ export async function loadMediaStatus() {
   setMediaStatus(status);
   // No (more) access to the base folder: the library is closed, back to Extras
   if (!status.hasAccess && activeTab() === 'media') switchTab('hub');
+}
+
+/** Whether the AI assistant is on (returned, too) and what its chat can do on this server. */
+export async function loadAiStatus(): Promise<boolean> {
+  const status = aiStatusOf(await apiJson('/admin/ai-status'));
+  setAiStatus(status);
+  return status.enabled;
 }
 
 // --- Loading ---
@@ -256,12 +264,11 @@ export async function loadData(silent = false, { freshUser = false } = {}) {
     }
 
     if (canAccessAi()) {
-      apiJson<{ enabled?: boolean }>('/admin/ai-status')
-        .then(data => {
-          setAiEnabled(!!data.enabled);
+      loadAiStatus()
+        .then(enabled => {
           // Opened at /ai (a reload in the chat): the chat once the status says it is on - after the update that
           // applies it (the chat's guard reads it)
-          if (takePendingAiRoute() && data.enabled) onFlush(() => activeTab() === 'hub' && switchTab('ai-chat'));
+          if (takePendingAiRoute() && enabled) onFlush(() => activeTab() === 'hub' && switchTab('ai-chat'));
         })
         .catch(() => takePendingAiRoute());
     }

@@ -48,6 +48,10 @@ if (!fs.existsSync(eventImagesDir)) fs.mkdirSync(eventImagesDir);
 const profilesDir = path.join(dataDir, 'profiles');
 if (!fs.existsSync(profilesDir)) fs.mkdirSync(profilesDir);
 
+// What people attach to their questions to the AI assistant (aiConversations.js)
+const aiFilesDir = path.join(dataDir, 'ai-files');
+if (!fs.existsSync(aiFilesDir)) fs.mkdirSync(aiFilesDir);
+
 module.exports = {
   context,
   isStarting,
@@ -58,5 +62,6 @@ module.exports = {
   churchLogoFile,
   uploadDir,
   eventImagesDir,
-  profilesDir
+  profilesDir,
+  aiFilesDir
 };

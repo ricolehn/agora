@@ -22,6 +22,7 @@ const { runAutomatedStandingOrders } = require('./standingOrders');
 const { runDutyReminders } = require('./dutyReminders');
 const { purgeExpiredRequests } = require('./requestRetention');
 const { purgeUnlinkedEventImages } = require('./eventImages');
+const { purgeAiFiles } = require('./aiConversations');
 const { purgeExpiredGuests, isPublicToken, linkPreviewHead } = require('./eventGuests');
 const { findEventByPublicToken } = require('./pocketbase');
 const { originOf } = require('./notify');
@@ -35,6 +36,7 @@ const publicEventsRouter = require('./routes/publicEvents');
 const mentoringRouter = require('./routes/mentoring');
 const financeRouter = require('./routes/finance');
 const aiRouter = require('./routes/ai');
+const aiConversationsRouter = require('./routes/aiConversations');
 const systemRouter = require('./routes/system');
 const pollsRouter = require('./routes/polls');
 const features = require('./features');
@@ -70,6 +72,7 @@ scheduledTasks.push(cron.schedule('0 5 * * *', () => {
     runAutomatedStandingOrders(context.appConfig);
     purgeExpiredRequests(context.appConfig);
     purgeUnlinkedEventImages(context.appConfig, eventImagesDir);
+    purgeAiFiles(context.appConfig);
     purgeExpiredGuests(context.appConfig);
     // The finance change log is kept AGORA_CHANGE_LOG_YEARS (10 by default)
     require('./db/stores/finance').pruneChangeLog(context.appConfig)
@@ -172,6 +175,7 @@ app.use(publicEventsRouter);
 app.use(mentoringRouter);
 app.use(financeRouter);
 app.use(aiRouter);
+app.use(aiConversationsRouter);
 app.use(systemRouter);
 // Polls are switched off for now (backend/features.js): without the router every /api/polls call is a 404
 if (features.polls) app.use(pollsRouter);

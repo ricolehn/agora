@@ -48,7 +48,7 @@ src/
   shell/              the app frame (sidebar on desktop, header and bottom bar on phones, profile menu, FAB,
                       sign-in, overlays)
   features/<area>/    one folder per area; index.ts registers its parts
-  lib/                pure logic shared with the tests (finance, songbook, media, AI reply, motifs, AI sign)
+  lib/                pure logic shared with the tests (finance, songbook, media, AI reply and files, motifs, AI sign)
   locales/            en.json (source, complete), de.json (translation, may lag behind)
   styles/app.css      Tailwind entry: theme tokens, fonts, base styles
 ```

@@ -7,7 +7,7 @@
 //    Anthropic for the reason it was declined (server-side fallbacks, "default").
 // Claude's thinking blocks go back unchanged with the next turn of a question, as the API requires.
 const sdk = require('@anthropic-ai/sdk');
-const { TOOLS_REFUSED, mayBeRefusal, fromFirstQuestion } = require('./shared');
+const { TOOLS_REFUSED, mayBeRefusal, fileBlocks, refusedFiles, fromFirstQuestion } = require('./shared');
 
 const Anthropic = sdk.default || sdk.Anthropic;
 
@@ -21,12 +21,28 @@ const LOWER = { max: 'xhigh', xhigh: 'high' };
 // Blocks of a model that declined during its answer: not passed back (a fallback block marks where it stopped)
 const DECLINED_BLOCKS = new Set(['thinking', 'redacted_thinking', 'tool_use', 'server_tool_use']);
 
+const FORM = {
+  text: (text) => ({ type: 'text', text }),
+  file: ({ type, data }) => ({ type: type === 'application/pdf' ? 'document' : 'image', source: { type: 'base64', media_type: type, data } })
+};
+
+/** A message as it goes out: a question with its files, or the results of lookups with the files they opened. */
+const messageOf = (blocks) => ({ role, content, files, results }) => ({
+  role,
+  content: results
+    ? results.map((lookup) => ({ type: 'tool_result', tool_use_id: lookup.id, content: lookup.files.length ? [FORM.text(lookup.result), ...blocks.of(lookup.files)] : lookup.result }))
+    : blocks.with(files, content)
+});
+
 module.exports = {
-  start: ({ system, messages }) => ({ system, messages: fromFirstQuestion(messages).map((message) => ({ role: message.role, content: message.content })) }),
+  fileTypes: new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf']),
+
+  start: ({ system, messages }) => ({ system, messages: fromFirstQuestion(messages).map(({ role, content, files }) => ({ role, content, files })) }),
 
   async turn(state, request, { provider, apiKey, signal, out }) {
     const leave = request.leaveOut;
-    const params = { model: provider.model, max_tokens: MAX_TOKENS, system: state.system, messages: state.messages };
+    const blocks = fileBlocks(leave, FORM);
+    const params = { model: provider.model, max_tokens: MAX_TOKENS, system: state.system, messages: state.messages.map(messageOf(blocks)) };
     if (request.tools.length) {
       // The lookups' inputs are small; streamed as they are written all the same, they are checked by the lookups
       params.tools = request.tools.map(({ function: tool }) => ({
@@ -47,7 +63,8 @@ module.exports = {
       thinking: Boolean(params.thinking),
       effort: Boolean(params.output_config),
       cache: Boolean(params.cache_control),
-      fallbacks
+      fallbacks,
+      ...blocks.sent
     };
 
     const client = new Anthropic({ apiKey, baseURL: provider.baseUrl });
@@ -89,6 +106,8 @@ module.exports = {
     if (!failed.sent || failed.again || !mayBeRefusal(failed) || failed.status === 200) return null;
     const { sent } = failed;
     const text = failed.text || '';
+    const files = refusedFiles(failed, { lookedUp });
+    if (files) return files;
     if (sent.fallbacks && /fallback/i.test(text)) return { part: 'fallbacks', remember: true };
     if (sent.eagerInput && /eager_input_streaming/i.test(text)) return { part: 'eagerInput', remember: true };
     if (sent.effort && /effort/i.test(text)) return LOWER[request.level] ? { level: LOWER[request.level] } : { part: 'effort', remember: true };
@@ -101,6 +120,6 @@ module.exports = {
   addLookups(state, turn, results) {
     // Claude's turn goes back unchanged (its thinking blocks with their signatures), then all results in one message
     state.messages.push({ role: 'assistant', content: turn.native });
-    state.messages.push({ role: 'user', content: results.map(({ call, result }) => ({ type: 'tool_result', tool_use_id: call.id, content: result })) });
+    state.messages.push({ role: 'user', results: results.map(({ call, result, files }) => ({ id: call.id, result, files })) });
   }
 };

@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { resolveDataDirectory } = require('./pathConfig');
+const { PREFIX, deriveKey, seal, isSealed, unseal } = require('./sealedText');
 
 let cachedMasterKey = null;
 
@@ -95,30 +96,17 @@ function clearMasterKeyCache() {
   cachedMasterKey = null;
 }
 
-function deriveThreadKey(masterKey, threadId = '') {
-  const salt = Buffer.from(String(threadId || ''));
-  const info = Buffer.from('agora-mentoring-thread-v1');
-  return crypto.hkdfSync('sha256', masterKey, salt, info, 32);
-}
+const deriveThreadKey = (masterKey, threadId = '') => deriveKey(masterKey, threadId, 'agora-mentoring-thread-v1');
 
 function encryptMentoringText(plaintext, threadId = '', options = {}) {
   if (plaintext === null || plaintext === undefined || plaintext === '') {
     return '';
   }
   const str = String(plaintext);
-  if (str.startsWith('enc:v1:')) {
+  if (str.startsWith(PREFIX)) {
     return str;
   }
-
-  const masterKey = getMentoringMasterKey(options);
-  const threadKey = deriveThreadKey(masterKey, threadId);
-  const iv = crypto.randomBytes(12);
-
-  const cipher = crypto.createCipheriv('aes-256-gcm', threadKey, iv);
-  const ciphertext = Buffer.concat([cipher.update(str, 'utf8'), cipher.final()]);
-  const authTag = cipher.getAuthTag();
-
-  return `enc:v1:${iv.toString('base64url')}:${authTag.toString('base64url')}:${ciphertext.toString('base64url')}`;
+  return seal(str, deriveThreadKey(getMentoringMasterKey(options), threadId));
 }
 
 // Shown instead of a message that cannot be decrypted (English source text, translated by the routes)
@@ -129,28 +117,12 @@ function decryptMentoringText(encryptedText, threadId = '', options = {}) {
     return '';
   }
   const str = String(encryptedText);
-  if (!str.startsWith('enc:v1:')) {
+  if (!isSealed(str)) {
     return str;
   }
-
-  const parts = str.split(':');
-  if (parts.length !== 5) {
-    return str;
-  }
-
-  const [, , ivB64, tagB64, dataB64] = parts;
 
   try {
-    const masterKey = getMentoringMasterKey(options);
-    const threadKey = deriveThreadKey(masterKey, threadId);
-    const iv = Buffer.from(ivB64, 'base64url');
-    const authTag = Buffer.from(tagB64, 'base64url');
-    const ciphertext = Buffer.from(dataB64, 'base64url');
-
-    const decipher = crypto.createDecipheriv('aes-256-gcm', threadKey, iv);
-    decipher.setAuthTag(authTag);
-    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-    return decrypted.toString('utf8');
+    return unseal(str, deriveThreadKey(getMentoringMasterKey(options), threadId));
   } catch (err) {
     console.warn('[MentoringCrypto] Decryption failed for thread:', threadId, err.message);
     return DECRYPTION_FAILED;

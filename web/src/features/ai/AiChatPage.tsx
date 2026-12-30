@@ -1,20 +1,26 @@
-// The AI chat page (Extras → AI Support): header with the assistant's sign and "New chat", the conversation with a
-// friendly start page, and the input fixed at the bottom (above the navigation on phones). The chat scrolls with its
-// page; chat.ts keeps the conversation.
-import { For, Show } from 'solid-js';
+// The AI chat page (Extras → AI Support): header with the assistant's sign, the stored conversations and "New chat", the
+// conversation with a friendly start page, and the input fixed at the bottom (above the navigation on phones) with the
+// files that go along. The chat scrolls with its page; chat.ts keeps the conversation.
+import { For, Show, createSignal, onSettled } from 'solid-js';
 import { t } from '../../app/i18n';
-import { switchTab, tabSlide } from '../../app/router';
-import { canViewFinances, currentUser } from '../../app/session';
+import { anyModalOpen } from '../../app/modals';
+import { activeTab, switchTab, tabSlide } from '../../app/router';
+import { aiFileLimits, aiKeepsConversations, canViewFinances, currentUser } from '../../app/session';
 import { fullName } from '../../app/util';
+import { acceptedFiles } from '../../lib/aiFiles';
 import { chatInputHint } from '../../ui/chatInput';
+import { Spinner } from '../../ui/feedback';
 import { Icon, type IconName } from '../../ui/Icon';
+import { AttachedFiles, MessageFiles } from './AiFiles';
 import { AiReplyRow } from './AiReply';
 import { AiSign } from './AiSign';
 import {
-  adjustAiInputHeight, askAi, chatRound, clearAiChat, entries, headerSign, onAiInputKey, sendAiMessage, streaming,
+  adjustAiInputHeight, askAi, chatRound, clearAiChat, entries, headerSign, onAiInputKey, opening, sendAiMessage, streaming,
   welcome, welcomeGone
 } from './chat';
-import { chatElements } from './scroll';
+import { showConversations } from './conversations';
+import { attachFiles, attached, chatFilesOf, filesOnTheWay } from './files';
+import { aiChatAtEnd, aiChatToEnd, chatElements } from './scroll';
 
 // The page's parts come in like a page of the app; the tab itself stays still (its input bar is fixed, and a moving
 // tab would carry it along), the input bar only fades in
@@ -24,6 +30,8 @@ const ADMIN_IDEAS = ['Who is behind with their fee?', 'What is coming up this we
 const MEMBER_IDEAS = ['Until when is my fee paid?', 'What is coming up this week?', 'Where am I on duty next?'];
 // The suggestions in the sign's lagoon and sand, and stone
 const IDEA_COLORS = ['#2d6a62', '#a8743f', '#6d6861'];
+
+const HEADER_BUTTON = 'inline-flex h-9 shrink-0 items-center rounded-full border border-hairline bg-surface text-text shadow-card hover:bg-surface-alt';
 
 function ChatHeader() {
   return (
@@ -38,16 +46,29 @@ function ChatHeader() {
       </button>
       <span class="flex min-w-0 flex-1 items-center gap-2.5 text-115 font-bold tracking-[-0.02em]">
         <AiSign size={28} state={headerSign()} class="inline-flex size-7 shrink-0" />
-        <span>{t('nav_ai', 'AI Support')}</span>
+        <span class="truncate">{t('nav_ai', 'AI Support')}</span>
       </span>
+      <Show when={aiKeepsConversations()}>
+        <button
+          type="button"
+          class={[HEADER_BUTTON, 'w-9 justify-center']}
+          aria-label={t('ai_conversations', 'Conversations')}
+          title={t('ai_conversations', 'Conversations')}
+          onClick={() => showConversations()}
+        >
+          <Icon name="clock" size={17} strokeWidth={2.2} />
+        </button>
+      </Show>
+      {/* Phones: the sign alone, there is no room for its name beside the clock */}
       <button
         type="button"
-        class="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-hairline bg-surface px-3.5 py-1.5 text-85 font-semibold text-text shadow-card hover:bg-surface-alt"
+        class={[HEADER_BUTTON, 'gap-1.5 px-3.5 py-1.5 text-85 font-semibold', { 'max-mini:w-9 max-mini:justify-center max-mini:px-0': aiKeepsConversations() }]}
+        aria-label={t('ai_new_chat', 'New chat')}
         title={t('ai_new_chat', 'New chat')}
         onClick={() => clearAiChat()}
       >
         <Icon name="compose" size={16} strokeWidth={2.2} />
-        <span>{t('ai_new_chat', 'New chat')}</span>
+        <span class={{ 'max-mini:hidden': aiKeepsConversations() }}>{t('ai_new_chat', 'New chat')}</span>
       </button>
     </div>
   );
@@ -112,65 +133,188 @@ function Welcome() {
   );
 }
 
+// Something is dragged over the page that the chat takes: the input says where it goes
+const [dropping, setDropping] = createSignal(false);
+
+/** The paperclip: a picture or a PDF for the question (phones offer their camera, too). */
+function AttachButton() {
+  let chooser!: HTMLInputElement;
+  const label = () =>
+    !aiFileLimits()?.pdf ? t('ai_attach_picture', 'Attach a picture') : !aiFileLimits()?.images ? t('ai_attach_pdf', 'Attach a PDF') : t('ai_attach', 'Attach a picture or PDF');
+  return (
+    <>
+      <button
+        type="button"
+        class="flex size-9 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 text-text-secondary transition-colors duration-150 hover:bg-surface-alt hover:text-text focus-visible:outline-2 focus-visible:outline-primary"
+        aria-label={label()}
+        title={label()}
+        onClick={() => chooser.click()}
+      >
+        <Icon name="paperclip" size={18} />
+      </button>
+      <input
+        ref={chooser}
+        id="ai-file-input"
+        type="file"
+        multiple
+        hidden
+        accept={acceptedFiles(aiFileLimits() ?? { images: false, pdf: false })}
+        onChange={e => {
+          void attachFiles(e.currentTarget.files);
+          // The same file can be chosen again
+          e.currentTarget.value = '';
+        }}
+      />
+    </>
+  );
+}
+
+const SEND_GREY = 'bg-surface-alt text-text-secondary';
+const SEND_TEAL = 'bg-gradient-primary text-white';
+// Without a file it hangs on the text alone
+const SEND_BY_TEXT = [SEND_TEAL, 'group-has-[textarea:placeholder-shown]/input:bg-surface-alt group-has-[textarea:placeholder-shown]/input:bg-none group-has-[textarea:placeholder-shown]/input:text-text-secondary'];
+
 function ChatInput() {
+  // The conversation ends above the bar, however high it is: with a longer text or files it grows, and whoever reads the
+  // end of the chat keeps seeing it (the page's --ai-input-bar)
+  onSettled(() => {
+    const bar = chatElements.inputBar;
+    const page = bar?.parentElement;
+    if (!bar || !page) return undefined;
+    const observer = new ResizeObserver(() => {
+      if (!bar.offsetHeight) return;
+      const atEnd = aiChatAtEnd();
+      page.style.setProperty('--ai-input-bar', `${bar.offsetHeight}px`);
+      if (atEnd && entries().length) aiChatToEnd();
+    });
+    observer.observe(bar);
+    return () => observer.disconnect();
+  });
   return (
     <div
       ref={el => (chatElements.inputBar = el)}
       class="fixed z-[1001] animate-[aiChatFadeIn_0.4s_cubic-bezier(0.25,1,0.5,1)] bg-(--frost-surface) backdrop-blur-[14px] backdrop-saturate-150 max-md:inset-x-0 max-md:bottom-[calc(var(--mobile-bottom-nav-offset)-1px)] max-md:border-t max-md:border-hairline max-md:px-3 max-md:pt-2 max-md:pb-2.5 md:bottom-5 md:left-[calc(50%+var(--sidebar-w)/2)] md:w-[calc(100%-var(--sidebar-w)-40px)] md:max-w-[760px] md:-translate-x-1/2 md:rounded-[18px] md:border md:border-hairline md:px-[18px] md:py-3 md:shadow-card-md"
     >
-      {/* One rounded field; the send button turns teal once there is text */}
-      <div class="group/input box-border flex items-center gap-2 rounded-3xl border border-hairline bg-surface py-[5px] pr-1.5 pl-4 shadow-card transition-[border-color,box-shadow] duration-200 focus-within:border-[rgba(var(--brand-rgb),0.45)] focus-within:shadow-ring">
-        <textarea
-          ref={el => (chatElements.input = el)}
-          rows={1}
-          class="m-0 block h-6 min-h-6 flex-1 resize-none border-none bg-transparent p-0 text-95 leading-6 text-text shadow-none outline-none"
-          placeholder={t('ai_chat_input_placeholder', 'Type a message…')}
-          title={chatInputHint()}
-          aria-label={t('ai_chat_input_aria', 'Enter a message for the AI')}
-          onKeyDown={onAiInputKey}
-          onInput={e => adjustAiInputHeight(e.currentTarget)}
-        />
-        <button
-          type="button"
-          class="flex size-9 min-w-9 shrink-0 items-center justify-center rounded-full border-none bg-gradient-primary p-0 text-white transition-transform duration-150 hover:scale-105 active:scale-95 group-has-[textarea:placeholder-shown]/input:bg-surface-alt group-has-[textarea:placeholder-shown]/input:bg-none group-has-[textarea:placeholder-shown]/input:text-text-secondary"
-          disabled={streaming()}
-          aria-label={t('ai_chat_send_tooltip', 'Send message')}
-          title={t('ai_chat_send_tooltip', 'Send message')}
-          onClick={() => void sendAiMessage()}
-        >
-          <Icon name="send" size={18} strokeWidth={2.2} />
-        </button>
+      {/* One rounded field: the files above the text; the send button turns teal once there is something to send */}
+      <div
+        class={[
+          'group/input relative box-border rounded-3xl border border-hairline bg-surface py-[5px] pr-1.5 shadow-card transition-[border-color,box-shadow] duration-200 focus-within:border-[rgba(var(--brand-rgb),0.45)] focus-within:shadow-ring',
+          aiFileLimits() ? 'pl-1.5' : 'pl-4'
+        ]}
+      >
+        <AttachedFiles />
+        <div class={['flex items-end', aiFileLimits() ? 'gap-1.5' : 'gap-2']}>
+          <Show when={aiFileLimits()}>
+            <AttachButton />
+          </Show>
+          <textarea
+            ref={el => (chatElements.input = el)}
+            rows={1}
+            class="mx-0 my-1.5 block h-6 min-h-6 flex-1 resize-none border-none bg-transparent p-0 text-95 leading-6 text-text shadow-none outline-none"
+            placeholder={t('ai_chat_input_placeholder', 'Type a message…')}
+            title={chatInputHint()}
+            aria-label={t('ai_chat_input_aria', 'Enter a message for the AI')}
+            onKeyDown={onAiInputKey}
+            onInput={e => adjustAiInputHeight(e.currentTarget)}
+            onPaste={e => {
+              // Words with a picture of themselves (copied from a text program) stay words
+              const files = e.clipboardData?.getData('text/plain') ? [] : chatFilesOf(e.clipboardData?.files);
+              if (!files.length) return;
+              e.preventDefault();
+              void attachFiles(files);
+            }}
+          />
+          <button
+            type="button"
+            class={[
+              'ml-0.5 flex size-9 min-w-9 shrink-0 items-center justify-center rounded-full border-none p-0 transition-transform duration-150 hover:scale-105 active:scale-95',
+              filesOnTheWay() ? SEND_GREY : attached().length ? SEND_TEAL : SEND_BY_TEXT
+            ]}
+            disabled={streaming() || filesOnTheWay()}
+            aria-label={t('ai_chat_send_tooltip', 'Send message')}
+            title={t('ai_chat_send_tooltip', 'Send message')}
+            onClick={() => void sendAiMessage()}
+          >
+            <Icon name="send" size={18} strokeWidth={2.2} />
+          </button>
+        </div>
+        <Show when={dropping()}>
+          <div class="pointer-events-none absolute -inset-px flex animate-[aiChatFadeIn_0.15s_ease] items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-primary bg-surface text-88 font-semibold text-primary">
+            <Icon name="paperclip" size={16} strokeWidth={2.2} />
+            {t('ai_attach_drop', 'Drop it here')}
+          </div>
+        </Show>
       </div>
     </div>
   );
 }
 
+/** Files dragged from the computer land in the question wherever on the page they are dropped - next to the input the
+ *  browser would open them in place of the app. */
+function takeDrops() {
+  const forChat = (e: DragEvent) => activeTab() === 'ai-chat' && !anyModalOpen() && !!aiFileLimits() && [...(e.dataTransfer?.types ?? [])].includes('Files');
+  const over = (e: DragEvent) => {
+    if (!forChat(e)) return;
+    e.preventDefault();
+    setDropping(true);
+  };
+  const leave = (e: DragEvent) => {
+    // Out of the window
+    if (!e.relatedTarget) setDropping(false);
+  };
+  const drop = (e: DragEvent) => {
+    setDropping(false);
+    if (!forChat(e)) return;
+    e.preventDefault();
+    void attachFiles(e.dataTransfer?.files);
+    chatElements.input?.focus({ preventScroll: true });
+  };
+  document.addEventListener('dragover', over);
+  document.addEventListener('dragleave', leave);
+  document.addEventListener('drop', drop);
+  return () => {
+    document.removeEventListener('dragover', over);
+    document.removeEventListener('dragleave', leave);
+    document.removeEventListener('drop', drop);
+  };
+}
+
+const BUBBLE = 'max-w-full rounded-[20px_20px_6px_20px] border border-[rgba(var(--brand-rgb),0.16)] bg-[color-mix(in_srgb,var(--brand)_13%,var(--surface))] px-[15px] py-2.5 text-95 leading-[1.6] break-words whitespace-pre-wrap text-text';
+
 export function AiChatPage() {
+  onSettled(takeDrops);
   return (
-    <div class="flex min-h-0 flex-col md:mx-auto md:max-w-[760px] md:pb-[100px]">
+    // --ai-input-bar: how high the input is (ChatInput keeps it)
+    <div class="flex min-h-0 flex-col [--ai-input-bar:67px] md:mx-auto md:max-w-[760px] md:pb-[calc(var(--ai-input-bar)+26px)] md:[--ai-input-bar:74px]">
       <ChatHeader />
       {/* Room for the glow of a thinking sign beside a reply: the list clips what reaches beyond it */}
       <div
         ref={el => (chatElements.messages = el)}
         class={[
-          'relative -mx-3 flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-3 pt-3 pb-5 max-md:pb-[calc(var(--mobile-ai-chat-input-height)+var(--mobile-bottom-nav-offset)+16px)]',
+          'relative -mx-3 flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-3 pt-3 pb-5 max-md:pb-[calc(var(--ai-input-bar)+var(--mobile-bottom-nav-offset)+41px)]',
           slideIn()
         ]}
       >
         {/* Every new chat draws its start page anew (keyed: a new round, a new one): its entrance plays again */}
-        <Show when={welcome() !== 'gone' && chatRound()} keyed>
+        <Show when={!opening() && welcome() !== 'gone' && chatRound()} keyed>
           <Welcome />
+        </Show>
+        <Show when={opening()}>
+          <Spinner size={38} stroke={3} class="mx-auto my-24 before:hidden after:hidden" />
         </Show>
         <For each={entries()}>
           {entry =>
             entry.role === 'user' ? (
               <div
                 class={[
-                  'max-w-[82%] origin-bottom-right self-end rounded-[20px_20px_6px_20px] border border-[rgba(var(--brand-rgb),0.16)] bg-[color-mix(in_srgb,var(--brand)_13%,var(--surface))] px-[15px] py-2.5 text-95 leading-[1.6] break-words whitespace-pre-wrap text-text',
+                  'flex max-w-[82%] origin-bottom-right flex-col items-end gap-1.5 self-end',
                   entry.afterWelcome ? 'animate-[aiMsgIn_0.36s_var(--ease)_0.14s_backwards]' : 'animate-[aiMsgIn_0.36s_var(--ease)_backwards]'
                 ]}
               >
-                {entry.text}
+                <MessageFiles files={entry.files} />
+                <Show when={entry.text}>
+                  <div class={BUBBLE}>{entry.text}</div>
+                </Show>
               </div>
             ) : (
               <AiReplyRow reply={entry.reply} seed={entry.seed} afterWelcome={entry.afterWelcome} />

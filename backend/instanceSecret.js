@@ -1,6 +1,7 @@
-// The instance's own secrets, one file per purpose in the data folder (polls-secret, prayers-secret, media-secret). A
-// missing file is made once; a damaged one is an error and never silently replaced - a new secret would undo what the
-// old one protects: who voted or made a poll, whose anonymous prayer request it is, the stored Nextcloud password.
+// The instance's own secrets, one file per purpose in the data folder (polls-secret, prayers-secret, media-secret,
+// ai-secret). A missing file is made once; a damaged one is an error and never silently replaced - a new secret would
+// undo what the old one protects: who voted or made a poll, whose anonymous prayer request it is, the stored Nextcloud
+// password, the conversations with the AI assistant.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');

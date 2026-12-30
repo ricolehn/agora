@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const path = require('path');
 const multer = require('multer');
 const { uploadDir, eventImagesDir } = require('./context');
+const { AI_FILES } = require('./aiFiles');
 
 // Random, unguessable file names (the old "<name>-<date>-<n>" names could be enumerated and collided)
 const randomFileName = (file) => `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`;
@@ -53,6 +54,13 @@ const eventImageUpload = multer({
   limits: { fileSize: 25 * 1024 * 1024 },
   fileFilter: imageFileFilter('Only image files (JPG, PNG, WebP, HEIC) are allowed.')
 });
+// Files for the AI assistant: what they are is read from their content (aiConversations.js), so they stay in memory
+// until then. Their names are shown again: read as UTF-8, as browsers and the app send them
+const aiFileUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: AI_FILES.pdfBytes, files: 1 },
+  defParamCharset: 'utf8'
+});
 
 /**
  * The step of a route that takes the one file of the form field [field] through [uploader]: it answers a failed upload
@@ -71,4 +79,4 @@ function receiveFile(uploader, field, { tooLarge, failed, missing, failure = (er
   });
 }
 
-module.exports = { upload, logoUpload, profileUpload, eventImageUpload, receiveFile };
+module.exports = { upload, logoUpload, profileUpload, eventImageUpload, aiFileUpload, receiveFile };

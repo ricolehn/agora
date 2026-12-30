@@ -72,6 +72,8 @@ function normalize(url, res) {
   if (url === '/api/status' && body && typeof body === 'object') body = Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'apiVersions'));
   // The AI settings name their service and effort level since v4 (additions older apps do not read)
   if (url === '/api/admin/ai-config' && body && typeof body === 'object' && !Array.isArray(body)) body = Object.fromEntries(Object.entries(body).filter(([key]) => !['effort', 'provider'].includes(key)));
+  // The AI status also says what the chat can do since v4 (stored conversations, files)
+  if (url === '/api/admin/ai-status' && body && typeof body === 'object' && 'enabled' in body) body = { enabled: body.enabled };
   // A duty's status follows who has it since v4 (a group's duty used to be stored "confirmed"; backend/dutyStatus.js
   // repairs them once) - compared by that rule on both sides; the upgrade's own comparison checks them exactly
   // createdByManager was always false before v4 (a bug): left out on both sides, tested on its own in api.test.js

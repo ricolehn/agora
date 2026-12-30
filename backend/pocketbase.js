@@ -217,6 +217,7 @@ const { ensureUsersSchema } = require('./db/upgrade/accounts');
 const { upgradeDatabase, noteFallback } = require('./db/upgrade');
 const schemaApply = require('./db/schemaApply');
 const { newCollections } = require('./db/upgrade');
+const { ADDED_TABLES } = require('./db/schema');
 
 /** { settings, resets, resetLog, schedule, log, stored }: see feeState.js. */
 const getFeeState = (appConfig) => financeStore.getFeeState(appConfig);
@@ -254,7 +255,8 @@ async function ensurePocketBaseSchema(appConfig, { onUpgrading } = {}) {
   if (outcome.status === 'failed' || outcome.status === 'waiting') throw new UpgradeNotDone(outcome);
   if (outcome.status === 'upgraded') console.log(`[Upgrade] The database has the new structure (backup: ${outcome.report?.backup?.name})`);
   for (const problem of await ensureUsersSchema(appConfig)) console.warn(`[Schema] ${problem} - left as it is`);
-  const problems = await schemaApply.ensureCollections(appConfig, newCollections());
+  await schemaApply.createCollections(appConfig, ADDED_TABLES);
+  const problems = await schemaApply.ensureCollections(appConfig, [...newCollections(), ...ADDED_TABLES]);
   for (const problem of problems) console.warn(`[Schema] ${problem} - left as it is`);
   await schemaApply.applyViews(appConfig);
   await ensureStateDefaults(appConfig);

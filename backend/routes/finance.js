@@ -2,10 +2,11 @@ const express = require('express');
 const { notifyUsers, financeManagers, originOf } = require('../notify');
 const path = require('path');
 const fs = require('fs');
-const { context, uploadDir, dataDir } = require('../context');
+const { context } = require('../context');
 const { MINUTE, rateLimitOf, dbRateLimit, authRateLimit, protectedActionRateLimit } = require('../rateLimits');
 const { verifyToken, verifyAdmin, verifyOptionalUser } = require('../auth');
 const { upload, receiveFile } = require('../uploads');
+const { receiptPath, rememberReceiptOwner, mayOpenReceipt } = require('../receipts');
 const { readLogicalPath, writeLogicalPath, removeLogicalPath } = require('../dataPaths');
 const { broadcastDataUpdate } = require('../liveUpdates');
 
@@ -353,48 +354,10 @@ router.post('/api/upload', protectedActionRateLimit, verifyToken, receiveReceipt
   res.json({ filename: req.file.filename });
 });
 
-// Who uploaded which receipt: a member may only see receipts they uploaded themselves (a filename written into
-// their own request is not proof - request data is written by the member)
-const receiptOwnersFile = path.join(dataDir, 'receipt-owners.json');
-let receiptOwners = null;
-
-function loadReceiptOwners() {
-  if (receiptOwners) return receiptOwners;
-  try {
-    receiptOwners = JSON.parse(fs.readFileSync(receiptOwnersFile, 'utf8')) || {};
-  } catch {
-    receiptOwners = {};
-  }
-  return receiptOwners;
-}
-
-// Writes one after another, each through a temporary file: two uploads at once used to write the file in parallel
-// (an older state could win, or a half-written file be read after a restart)
-let receiptOwnersWrite = Promise.resolve();
-function rememberReceiptOwner(filename, uid) {
-  if (!filename || !uid) return;
-  const owners = loadReceiptOwners();
-  owners[filename] = uid;
-  receiptOwnersWrite = receiptOwnersWrite.then(async () => {
-    const temp = `${receiptOwnersFile}.tmp`;
-    await fs.promises.writeFile(temp, JSON.stringify(owners), 'utf8');
-    await fs.promises.rename(temp, receiptOwnersFile);
-  }).catch((err) => console.warn('[Receipts] Could not store the uploader:', err.message));
-}
-
-const ownsReceipt = (user, filename) => loadReceiptOwners()[filename] === user.uid;
-
 router.get('/api/receipts/:filename', protectedActionRateLimit, verifyToken, async (req, res) => {
   const filename = path.basename(String(req.params.filename || ''));
-  const filePath = path.resolve(path.join(uploadDir, filename));
-  if (!filePath.startsWith(path.resolve(uploadDir) + path.sep)) {
-    return res.status(403).send('Forbidden');
-  }
-  const user = req.user;
-  // Receipts belong to the books: those who see or manage the finances open them, and whoever uploaded the file. A
-  // system admin (the owner too) without these rights is a member like any other here, as for events (v3.0.0)
-  const allowed = can(user, 'view_finances') || ownsReceipt(user, filename);
-  if (!allowed) return res.status(403).send('Forbidden');
+  const filePath = receiptPath(filename);
+  if (!filePath || !mayOpenReceipt(req.user, filename)) return res.status(403).send('Forbidden');
   if (fs.existsSync(filePath)) {
     res.sendFile(filePath);
   } else {

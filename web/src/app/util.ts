@@ -1,4 +1,5 @@
 // Small helpers without state: lists, names, dates, files. (Escaping HTML is not needed: JSX escapes text.)
+import { fitInside } from '../lib/aiFiles';
 
 export const inList = (list: unknown, item: unknown): boolean => Array.isArray(list) && list.includes(item);
 
@@ -128,11 +129,16 @@ export async function convertHeic<T extends Blob>(file: T, quality: number, name
   }
 }
 
-/** A JPEG of an image file (large photos before upload). */
-export async function compressImage(file: File, quality: number): Promise<File> {
+/** A JPEG of an image file (large photos before upload), at most [maxSide] pixels on its longer side. */
+export async function compressImage(file: File, quality: number, maxSide = Infinity): Promise<File> {
   const img = await loadImage(await readAsDataUrl(file));
-  const canvas = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
-  canvas.getContext('2d')!.drawImage(img, 0, 0, img.width, img.height);
+  const canvas = Object.assign(document.createElement('canvas'), fitInside(img.width, img.height, maxSide));
+  const context = canvas.getContext('2d')!;
+  // A JPEG has no see-through parts: they would come out black
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(img, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
   if (!blob) throw new Error('Canvas to Blob failed');
   return new File([blob], /\.jpe?g$/i.test(file.name) ? file.name : file.name.replace(/\.[^/.]+$/, '') + '.jpg', { type: 'image/jpeg' });

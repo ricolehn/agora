@@ -27,6 +27,7 @@ links between them. The same texts appear next to each field on PocketBase's adm
 - **Community**: `community_songs`, `community_prayers`, `community_polls`
 - **Mentoring**: `mentoring_mentors`, `mentoring_threads`, `mentoring_messages`
 - **Media library**: `media_folder_rules`
+- **AI assistant**: `ai_conversations`, `ai_messages`, `ai_files`
 - **System**: `system_settings`, `system_secrets`, `system_push_devices`, `system_content_reports`, `system_migrations`
 - **Accounts**: `users` (PocketBase's login table; fields below)
 
@@ -544,6 +545,58 @@ Who may read, write or not see a folder of the media library (Nextcloud). One re
 | updated | moment (set by the database) | When the record was last changed (set by the database). |
 
 Indexes: `unique (folder, target, `group`, user)`
+
+## AI assistant
+
+### ai_conversations
+
+Conversations with the AI assistant. Only the person themselves sees them; they delete them, or the account's deletion does.
+
+| Field | Kind | Meaning |
+| --- | --- | --- |
+| id | text (made by PocketBase) | The record's id. |
+| user | link → users, deleted with it (required) | The person who talks to the assistant. |
+| title | text | The beginning of the first question (encrypted; empty: it was only a picture). |
+| lastMessageAt | moment (date and time, UTC) | When the newest answer came: the newest conversation stands on top. |
+| created | moment (set by the database) | When the record was created (set by the database). |
+| updated | moment (set by the database) | When the record was last changed (set by the database). |
+
+Indexes: `(user, lastMessageAt)`
+
+### ai_messages
+
+The questions and answers of a conversation, stored together once an answer is complete. Deleted with the conversation.
+
+| Field | Kind | Meaning |
+| --- | --- | --- |
+| id | text (made by PocketBase) | The record's id. |
+| conversation | link → ai_conversations, deleted with it (required) | The conversation. |
+| position | whole number | The place in the conversation, counted from 1. |
+| role | one of: user, assistant | Who wrote it: user (the person) or assistant (the AI). |
+| text | text | The message (encrypted; empty: a question that is only a picture). |
+| created | moment (set by the database) | When the record was created (set by the database). |
+| updated | moment (set by the database) | When the record was last changed (set by the database). |
+
+Indexes: `(conversation, position)`
+
+### ai_files
+
+Pictures and PDFs people attach to a question. Deleted with the message; one that was never sent goes after a day.
+
+| Field | Kind | Meaning |
+| --- | --- | --- |
+| id | text (made by PocketBase) | The record's id. |
+| user | link → users, deleted with it (required) | The person who attached it: nobody else can open it. |
+| message | link → ai_messages, deleted with it | The question it was sent with (empty: not sent yet). |
+| position | whole number | The place among the files of its question, counted from 1 (0: not sent yet). |
+| name | text | The name of the file (encrypted). |
+| type | one of: image/jpeg, image/png, image/webp, application/pdf | What the file is, read from its content. |
+| size | whole number | Its size in bytes. |
+| file | text | The random name it is stored under in the folder ai-files. |
+| created | moment (set by the database) | When the record was created (set by the database). |
+| updated | moment (set by the database) | When the record was last changed (set by the database). |
+
+Indexes: `(message)`, `(user)`
 
 ## System
 

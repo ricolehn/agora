@@ -274,6 +274,9 @@ describe('AI reply steps (web/src/lib/aiReply.ts)', () => {
     assert.equal(lookupTitle({ ...lookup, step: '  finding   Nick in the members ' }), 'Finding Nick in the members');
     assert.equal(lookupFound({ count: 3, unit: 'entries', eur: 57.85 }), '3 entries · 57.85 €');
     assert.equal(lookupFound({ count: 1, unit: 'events', cut: true }), '1 event · shortened');
+    assert.equal(lookupWhat({ tool: 'receipts', about: 'Baumarkt' }), 'receipts “Baumarkt”');
+    assert.equal(lookupFound({ count: 1, unit: 'receipts' }), '1 receipt');
+    assert.equal(lookupFound({ count: 4, unit: 'receipts' }), '4 receipts');
     assert.equal(lookupFound({ error: 'forbidden' }), 'not allowed');
     assert.equal(lookupFound({ error: 'something' }), 'failed');
     assert.equal(lookupFound(null), '');
@@ -406,6 +409,59 @@ describe('AI reply steps (web/src/lib/aiReply.ts)', () => {
 const pathPoints = (d) => [...d.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0])).reduce((pairs, value, i, all) => (i % 2 ? pairs : [...pairs, [value, all[i + 1]]]), []);
 /** Every url(#…) of an SVG's markup points to an id of the same markup. */
 const ownReferences = (markup) => [...markup.matchAll(/url\(#([^)]+)\)/g)].every((m) => markup.includes(`id="${m[1]}"`));
+
+describe('files and stored conversations of the AI chat (web/src/lib/aiFiles.ts)', () => {
+  const load = () => lib('aiFiles.ts');
+  const MB = 1024 * 1024;
+
+  test('what the server says about its assistant; a server of an earlier version has the chat it had', async () => {
+    const { aiStatusOf, NO_AI } = await load();
+    const limits = { images: true, pdf: false, perQuestion: 3, imageBytes: 5 * MB, pdfBytes: 9 * MB, totalBytes: 10 * MB };
+    assert.deepEqual(aiStatusOf({ enabled: true, conversations: true, files: limits }), { enabled: true, conversations: true, files: limits });
+    // Before DRAGON BONE CATACOMBS
+    assert.deepEqual(aiStatusOf({ enabled: true }), { enabled: true, conversations: false, files: null });
+    for (const answer of [null, undefined, {}, { error: 'Unauthorized' }, { enabled: 'yes' }]) assert.deepEqual(aiStatusOf(answer), NO_AI);
+    // A model that reads neither: there is nothing to attach
+    assert.equal(aiStatusOf({ enabled: true, conversations: true, files: { ...limits, images: false } }).files, null);
+    // Limits that are missing or make no sense
+    assert.deepEqual(aiStatusOf({ enabled: true, files: { images: true, pdf: true, perQuestion: 0, imageBytes: '7' } }).files,
+      { images: true, pdf: true, perQuestion: 5, imageBytes: 7 * MB, pdfBytes: 20 * MB, totalBytes: 20 * MB });
+  });
+
+  test('pictures and PDFs are taken, told by their type - by their name where the browser knows none', async () => {
+    const { aiFileKind, acceptedFiles } = await load();
+    const kinds = (files) => files.map(([name, type]) => aiFileKind({ name, type }));
+    assert.deepEqual(kinds([['a.jpg', 'image/jpeg'], ['b', 'image/png'], ['IMG_1.HEIC', ''], ['c.heif', undefined], ['scan.jpeg', '']]), Array(5).fill('image'));
+    assert.deepEqual(kinds([['offer.pdf', 'application/pdf'], ['Offer.PDF', ''], ['offer', 'Application/PDF']]), Array(3).fill('pdf'));
+    // The type counts, not the name
+    assert.deepEqual(kinds([['table.xlsx', 'application/vnd.ms-excel'], ['photo.jpg', 'text/html'], ['offer.pdf', 'application/zip'], ['notes', ''], [undefined, undefined]]), Array(5).fill(null));
+    assert.equal(acceptedFiles({ images: true, pdf: true }), 'image/*,.heic,.heif,application/pdf,.pdf');
+    assert.equal(acceptedFiles({ images: true, pdf: false }), 'image/*,.heic,.heif');
+    assert.equal(acceptedFiles({ images: false, pdf: true }), 'application/pdf,.pdf');
+    assert.equal(acceptedFiles({ images: false, pdf: false }), '');
+  });
+
+  test('a picture is made smaller to its longer side, never larger', async () => {
+    const { fitInside } = await load();
+    assert.deepEqual(fitInside(4032, 3024, 2576), { width: 2576, height: 1932 });
+    assert.deepEqual(fitInside(3024, 4032, 2576), { width: 1932, height: 2576 });
+    assert.deepEqual(fitInside(800, 600, 2576), { width: 800, height: 600 });
+    assert.deepEqual(fitInside(1000, 700, Infinity), { width: 1000, height: 700 });
+    // A strip stays a strip
+    assert.deepEqual(fitInside(20000, 3, 2000), { width: 2000, height: 1 });
+  });
+
+  test('when a conversation went on last: by the days of the calendar, over the turn of the year too', async () => {
+    const { daysAgo } = await load();
+    const now = new Date(2027, 0, 1, 0, 30);
+    assert.equal(daysAgo(new Date(2027, 0, 1, 0, 5), now), 'today');
+    assert.equal(daysAgo(new Date(2026, 11, 31, 23, 59), now), 'yesterday');
+    assert.equal(daysAgo(new Date(2026, 11, 30, 12, 0), now), 'earlier');
+    assert.equal(daysAgo(new Date(2027, 2, 27, 23, 0), new Date(2027, 2, 29, 0, 10)), 'year');
+    // The clocks change on 28 March 2027: that day has 23 hours
+    assert.equal(daysAgo(new Date(2027, 2, 28, 0, 10), new Date(2027, 2, 29, 0, 10)), 'yesterday');
+  });
+});
 
 describe('the assistant\'s sign (web/src/lib/aiSign.ts), as in the Android app', () => {
   const load = () => lib('aiSign.ts');

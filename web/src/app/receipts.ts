@@ -3,6 +3,10 @@
 import { auth, fetchWithTimeout, API } from './api';
 import { compressImage, convertHeic, toFormData } from './util';
 
+// A photo of a receipt keeps its small print at this many pixels on its longer side; the cameras that take larger ones
+// make files the AI assistant cannot read (and an iPhone cannot draw to make them smaller)
+const RECEIPT_SIDE = 4096;
+
 /** Uploads a receipt (HEIC converted, large images recompressed) and resolves to the stored file name. */
 export async function uploadReceipt(file: File, transactionName: string, transactionDate: string): Promise<string> {
   if (!auth.currentUser) throw new Error('Not authenticated');
@@ -11,7 +15,7 @@ export async function uploadReceipt(file: File, transactionName: string, transac
   const compressible = uploadFile.type.startsWith('image/') && uploadFile.type !== 'image/gif' && uploadFile.type !== 'image/svg+xml';
   if (compressible && uploadFile.size >= 500 * 1024) {
     try {
-      uploadFile = await compressImage(uploadFile, uploadFile.size > 2 * 1024 * 1024 ? 0.65 : 0.75);
+      uploadFile = await compressImage(uploadFile, uploadFile.size > 2 * 1024 * 1024 ? 0.65 : 0.75, RECEIPT_SIDE);
     } catch (e) {
       console.error('Compression failed:', e);
     }

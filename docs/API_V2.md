@@ -7,7 +7,7 @@ working. `GET /api/status` lists the versions a server answers (`"apiVersions": 
 
 What stays with v1 because it is no data of the community: signing in and out, registering, the password and deleting
 one's own account (`/api/auth/...`), push registration (`/api/push/...`), the live updates (`/api/stream`), the AI
-assistant (`/api/ai/chat`), the anonymous polls (switched off while they are discussed) and the administration of the
+assistant (`/api/ai/...`), the anonymous polls (switched off while they are discussed) and the administration of the
 instance (`/api/admin/...`).
 
 ## Stability

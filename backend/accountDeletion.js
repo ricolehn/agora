@@ -116,6 +116,13 @@ async function deleteAccountData(appConfig, uid, { profilesDir, dataDir } = {}) 
   summary.requests = await require('./pocketbase').financeStore.deleteRequestsOfUser(appConfig, uid);
   summary.prayers = await deleteOwnPrayers(appConfig, uid, dataDir);
 
+  // Conversations with the AI assistant, with the pictures and PDFs attached to them. What a failure leaves goes with
+  // the login (the database deletes along its links) and with the daily clean-up of the files
+  summary.aiConversations = await require('./aiConversations').forgetPerson(appConfig, uid).catch((err) => {
+    console.warn('[Account] Deleting the AI conversations failed:', err.message);
+    return 0;
+  });
+
   // Profile picture
   if (profilesDir && /^[a-zA-Z0-9_-]{1,64}$/.test(uid)) {
     await fs.promises.unlink(path.join(profilesDir, `${uid}.jpg`)).catch(() => {});
